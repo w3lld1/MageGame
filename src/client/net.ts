@@ -47,18 +47,43 @@ function brokerOptions(): PeerOptions {
 
 export interface Link {
   send(m: NetMessage): void;
-  onMessage(cb: (m: NetMessage) => void): void;
-  onClose(cb: () => void): void;
+  /** Messages arrive as they came off the wire: the receiver checks them (`cleanInput`, `cleanBuild`, `isSnapshot`). */
+  onMessage(cb: (m: unknown) => void): void;
+  /** Called once, when the connection drops. A deliberate `close()` does not call it. */
+  onClose(cb: (reason: string) => void): void;
   close(): void;
 }
 
 function wrap(peer: Peer, conn: DataConnection): Link {
-  return {
-    send: (m) => { if (conn.open) void conn.send(m); },
-    onMessage: (cb) => conn.on('data', (d) => cb(d as NetMessage)),
-    onClose: (cb) => { conn.on('close', cb); conn.on('error', cb); peer.on('disconnected', cb); },
-    close: () => { conn.close(); peer.destroy(); },
+  let closed = false;
+  let closeCb: ((reason: string) => void) | null = null;
+  const drop = (reason: string): void => {
+    if (closed) return;
+    closed = true;
+    peer.destroy();
+    closeCb?.(reason);
   };
+  conn.on('close', () => drop('close'));
+  conn.on('error', (e) => { console.warn('Glyph: connection error', e.type, e); drop(e.type); });
+  // Losing the broker after the peers met does not break the duel: only the data connection matters.
+  peer.on('error', (e) => console.warn('Glyph: broker error', e.type, e));
+  return {
+    send: (m) => { if (!closed && conn.open) void conn.send(m); },
+    onMessage: (cb) => conn.on('data', (d: unknown) => { if (!closed) cb(d); }),
+    onClose: (cb) => { closeCb = cb; },
+    close: () => { if (closed) return; closed = true; conn.close(); peer.destroy(); },
+  };
+}
+
+/** A host snapshot that has the shape the scene draws; anything else from the peer is dropped. */
+export function isSnapshot(m: unknown): m is Extract<NetMessage, { t: 'snap' }> {
+  if (typeof m !== 'object' || m === null) return false;
+  const r = m as Record<string, unknown>;
+  const st = r.state as Record<string, unknown> | null;
+  if (r.t !== 'snap' || !Array.isArray(r.events) || r.events.length > 500 || typeof st !== 'object' || st === null) return false;
+  const lists = ['mages', 'projectiles', 'zones', 'lingering', 'blocks'].map((k) => st[k]);
+  return Array.isArray(st.mages) && st.mages.length === 2 && lists.every((l) => Array.isArray(l) && l.length < 1000)
+    && typeof st.phase === 'string' && typeof st.tick === 'number' && Array.isArray(st.wins);
 }
 
 /** A short room code from letters that are easy to read aloud. */
@@ -70,26 +95,53 @@ export function newRoomCode(): string {
   return s;
 }
 
-/** Opens a room and resolves when a guest connects. `onReady` gets the code once the broker accepted it. */
-export function hostRoom(code: string, onReady: () => void): Promise<Link> {
-  return new Promise((resolve, reject) => {
-    const peer = new Peer(PREFIX + code, brokerOptions());
+export interface Room {
+  link: Promise<Link>;
+  /** Stops waiting and frees the room code. */
+  cancel(): void;
+}
+
+/** Opens a room; `link` resolves when a guest connects. `onReady` runs once the broker accepted the code. */
+export function hostRoom(code: string, onReady: () => void): Room {
+  const peer = new Peer(PREFIX + code, brokerOptions());
+  let taken = false;
+  let linked = false;
+  const link = new Promise<Link>((resolve, reject) => {
     peer.on('open', onReady);
-    peer.on('error', (e) => reject(e));
-    peer.on('connection', (conn) => conn.on('open', () => resolve(wrap(peer, conn))));
+    peer.on('error', (e) => { if (!linked) { peer.destroy(); reject(e); } });
+    peer.on('connection', (conn) => {
+      // One guest per room: a second visitor of the same link is turned away.
+      if (taken) { conn.on('open', () => conn.close()); return; }
+      taken = true;
+      conn.on('open', () => { linked = true; resolve(wrap(peer, conn)); });
+    });
   });
+  return { link, cancel: () => { if (!linked) peer.destroy(); } };
 }
 
 /** Joins a room by its code. */
 export function joinRoom(code: string): Promise<Link> {
   return new Promise((resolve, reject) => {
     const peer = new Peer(brokerOptions());
-    peer.on('error', (e) => reject(e));
+    let done = false;
+    const fail = (e: unknown): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      peer.destroy();
+      reject(e);
+    };
+    const timer = setTimeout(() => fail(new Error('Комната не отвечает')), 15000);
+    peer.on('error', fail);
     peer.on('open', () => {
       const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
-      conn.on('open', () => resolve(wrap(peer, conn)));
-      conn.on('error', (e) => reject(e));
+      conn.on('open', () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(wrap(peer, conn));
+      });
+      conn.on('error', fail);
     });
-    setTimeout(() => reject(new Error('Комната не отвечает')), 15000);
   });
 }

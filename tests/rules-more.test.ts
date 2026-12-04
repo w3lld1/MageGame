@@ -244,4 +244,16 @@ describe('online input from the peer', () => {
     expect(cleanBuild({ name: 'x', movement: 'hover', spells: [] })).toBeNull();
     expect(cleanBuild(PRESETS[0])).toEqual(PRESETS[0]);
   });
+
+  it('accepts a real snapshot and drops malformed ones', async () => {
+    const { isSnapshot } = await import('../src/client/net.ts');
+    const state = createGame([PRESETS[0], PRESETS[1]]);
+    expect(isSnapshot({ t: 'snap', state, events: [] })).toBe(true);
+    expect(isSnapshot(JSON.parse(JSON.stringify({ t: 'snap', state, events: [] })))).toBe(true);
+    expect(isSnapshot({ t: 'snap', state: { ...state, mages: [state.mages[0]] }, events: [] })).toBe(false);
+    expect(isSnapshot({ t: 'snap', state: { ...state, blocks: null }, events: [] })).toBe(false);
+    expect(isSnapshot({ t: 'snap', state, events: 'x' })).toBe(false);
+    expect(isSnapshot({ t: 'in', state, events: [] })).toBe(false);
+    expect(isSnapshot(null)).toBe(false);
+  });
 });

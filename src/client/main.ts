@@ -8,7 +8,7 @@ import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
-import { cleanBuild, cleanInput, hostRoom, joinRoom, newRoomCode, type Link, type NetMessage } from './net.ts';
+import { cleanBuild, cleanInput, hostRoom, isSnapshot, joinRoom, newRoomCode, type Link } from './net.ts';
 import { PALETTES, Scene } from './scene.ts';
 import { TITLE } from './sprites.ts';
 
@@ -17,9 +17,17 @@ type Mode = 'bot' | 'hotseat' | 'demo' | 'online';
 interface Net {
   role: 'host' | 'guest';
   link: Link;
+  /** Host: the guest's latest input, and presses seen since the last step (a tap between two steps still counts). */
   remote: Input;
+  taps: Input;
+  remoteAt: number;
   pending: GameEvent[];
 }
+
+/** After this long without the guest's input the host treats the guest as idle (no stuck running or casting). */
+const REMOTE_STALE_MS = 200;
+
+const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
@@ -71,6 +79,7 @@ const savePrefs = (): void => {
 
 function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null): void {
   if (battle?.net && battle.net !== net) battle.net.link.close();
+  if (net) { net.remote = idle(); net.taps = idle(); net.pending = []; }
   const fx = new Fx();
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
@@ -161,7 +170,7 @@ function showHelp(): void {
 
 function inputs(b: Battle): [Input, Input] {
   const s = b.state;
-  if (b.net) return [keys.player1(cell.cellW, cell.cellH), b.net.remote];
+  if (b.net) return [keys.player1(cell.cellW, cell.cellH), remoteInput(b.net)];
   const p1 = b.bots[0] ? b.bots[0].think(s) : keys.player1(cell.cellW, cell.cellH);
   const p2 = b.bots[1] ? b.bots[1].think(s) : keys.player2(s);
   return [p1, p2];
@@ -171,28 +180,47 @@ function roomUrl(code: string): string {
   return `${location.origin}${location.pathname}?room=${code}`;
 }
 
-/** Wires a link into a battle: the host steps the rules, the guest mirrors snapshots. */
+/** The guest's input for one host step: held keys from the latest message, plus any tap since the last step. */
+function remoteInput(net: Net): Input {
+  if (performance.now() - net.remoteAt > REMOTE_STALE_MS) return { ...idle(), aimX: net.remote.aimX, aimY: net.remote.aimY };
+  const r = net.remote;
+  const t = net.taps;
+  const inp: Input = { ...r, jump: r.jump || t.jump, dash: r.dash || t.dash, cast: [r.cast[0] || t.cast[0], r.cast[1] || t.cast[1], r.cast[2] || t.cast[2], r.cast[3] || t.cast[3]] };
+  net.taps = idle();
+  return inp;
+}
+
+/** Wires a link into a battle: the host steps the rules, the guest mirrors snapshots. Peer messages are untrusted. */
 function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
-  const net: Net = { role, link, remote: { ...NO_INPUT, cast: [false, false, false, false] }, pending: [] };
-  link.onMessage((m: NetMessage) => {
-    if (role === 'host' && m.t === 'hello') {
+  const net: Net = { role, link, remote: idle(), taps: idle(), remoteAt: 0, pending: [] };
+  let started = false;
+  link.onMessage((raw) => {
+    const m = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+    if (role === 'host' && m.t === 'hello' && !started) {
       const theirs = cleanBuild(m.build);
       if (!theirs) { showMessage('Билд соперника не подходит', 'Он нарушает правила конструктора.'); return; }
+      started = true;
       const builds: [Build, Build] = [myBuild, theirs];
       link.send({ t: 'start', builds });
       startBattle('online', builds, net);
-    }
-    else if (role === 'host' && m.t === 'in') net.remote = cleanInput(m.input);
-    else if (role === 'guest' && m.t === 'start') startBattle('online', m.builds, net);
-    else if (role === 'guest' && m.t === 'snap' && battle?.net === net) {
+    } else if (role === 'host' && m.t === 'in' && started) {
+      const i = cleanInput(m.input);
+      const t = net.taps;
+      net.taps = { ...t, jump: t.jump || i.jump, dash: t.dash || i.dash, cast: [t.cast[0] || i.cast[0], t.cast[1] || i.cast[1], t.cast[2] || i.cast[2], t.cast[3] || i.cast[3]] };
+      net.remote = i;
+      net.remoteAt = performance.now();
+    } else if (role === 'guest' && m.t === 'start') {
+      const builds = Array.isArray(m.builds) && m.builds.length === 2 ? m.builds.map(cleanBuild) : [];
+      if (builds.length !== 2 || !builds[0] || !builds[1]) { showMessage('Хозяин прислал неверные билды', 'Обнови страницу и попробуй ещё раз.'); return; }
+      started = true;
+      startBattle('online', [builds[0], builds[1]], net);
+    } else if (role === 'guest' && started && battle?.net === net && isSnapshot(m)) {
       battle.state = m.state;
       battle.fx.consume(m.events, m.state);
       sound.play(m.events);
     }
   });
-  link.onClose(() => {
-    if (battle?.net === net || !battle) showMessage('Соединение потеряно', 'Соперник отключился или сеть пропала.');
-  });
+  link.onClose(() => showMessage('Соединение потеряно', started ? 'Соперник отключился или сеть пропала.' : 'Соперник ушёл до начала боя.'));
   if (role === 'guest') link.send({ t: 'hello', build: myBuild });
 }
 
@@ -223,8 +251,9 @@ function showOnline(): void {
     catch { status.textContent = 'Скопируй ссылку вручную.'; }
   });
   let cancelled = false;
-  overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; showMenu(); });
-  hostRoom(code, () => { if (!cancelled) status.textContent = 'Комната открыта. Жду соперника…'; })
+  const room = hostRoom(code, () => { if (!cancelled) status.textContent = 'Комната открыта. Жду соперника…'; });
+  overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; room.cancel(); showMenu(); });
+  room.link
     .then((link) => { if (cancelled) link.close(); else attach(link, 'host', pickBuild(prefs.p1)); })
     .catch((e: unknown) => { if (!cancelled) showMessage('Комната не открылась', String(e)); });
 }
@@ -260,6 +289,7 @@ function rematch(b: Battle): void {
 
 function showError(e: unknown): void {
   console.error('Glyph: the game loop stopped', e);
+  battle?.net?.link.close();
   battle = null;
   overlay.classList.remove('hidden');
   overlay.innerHTML = `<div class="panel menu"><h2>Что-то сломалось</h2><p>${esc(String(e))}</p>
@@ -318,6 +348,9 @@ function tick(now: number): void {
     battle?.scene.draw(b.state, b.paused ? 0 : dt, b.labels, pals, aim, b.paused);
   }
 }
+
+// The online end-to-end test reads the battle state through this hook; only its build (local broker) has it.
+if (import.meta.env.VITE_PEER_HOST) Object.assign(window, { __glyph: () => battle && { mode: battle.mode, state: battle.state } });
 
 const room = new URLSearchParams(location.search).get('room');
 if (room && /^[a-z0-9]{4,12}$/.test(room)) joinFromUrl(room);
