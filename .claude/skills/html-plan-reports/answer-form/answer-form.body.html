@@ -1,0 +1,28 @@
+<title>Образец формы ответов</title>
+<style>
+:root{--bg:#f6f7f9;--surface:#fff;--fg:#14171c;--muted:#5d6573;--line:#dfe3ea;--accent:#2f5bd3;--accent-soft:#e7edfb;--ok:#1f7a4d}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1116;--surface:#161a21;--fg:#e8ebf0;--muted:#9aa3b2;--line:#2a303a;--accent:#7ea0ff;--accent-soft:#1c2540;--ok:#5cc890;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1116;--surface:#161a21;--fg:#e8ebf0;--muted:#9aa3b2;--line:#2a303a;--accent:#7ea0ff;--accent-soft:#1c2540;--ok:#5cc890;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,sans-serif;padding-inline:16px;padding-block:24px}
+form{max-width:720px;margin:0 auto;display:grid;gap:12px}
+fieldset,.box{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:8px;margin:0}
+legend{font-weight:600;padding:0 4px}
+.choices{display:flex;flex-wrap:wrap;gap:8px}
+.choices label{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px 12px;cursor:pointer}
+.choices label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+input[type=text],textarea{font:inherit;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);padding:7px 9px}
+button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:10px 18px;background:var(--accent);color:#fff;cursor:pointer;justify-self:start}
+#answer-status{color:var(--ok)}
+.rec{color:var(--ok);font-weight:600}
+</style>
+<form id="answer-form" novalidate>
+  <h1 style="margin:0;font-size:22px">Вопросы к тебе</h1>
+  <fieldset><legend>1. Делаем X в этом PR?</legend>
+    <p style="margin:0;color:var(--muted)"><span class="rec">Рекомендую да.</span> Одна строка почему.</p>
+    <div class="choices"><label><input type="radio" name="q1" value="да"> Да</label><label><input type="radio" name="q1" value="нет"> Нет</label><label><input type="radio" name="q1" value="другое"> Другое</label></div>
+    <input type="text" name="q1-note" aria-label="Комментарий к вопросу 1" placeholder="Комментарий, необязательно">
+  </fieldset>
+  <div class="box"><label for="general"><b>Что ещё сказать?</b></label><textarea id="general" name="general" rows="3" placeholder="Необязательно"></textarea></div>
+  <button type="submit">Отправить ответы</button>
+  <p id="answer-status" aria-live="polite"></p>
+</form>

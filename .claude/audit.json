@@ -1,0 +1,30 @@
+{
+  "$comment": "Project config of the weekly-audit skill (.claude/skills/weekly-audit/SKILL.md). Fill it for the project; the kit writes it once.",
+  "schedule": "Sunday 18:00 Europe/Moscow",
+  "stateDir": "/mnt/project-files/weekly-audit/",
+  "language": "ru",
+  "agentCap": 15,
+  "issueTitle": "Недельный аудит {date}",
+  "issueLabels": ["audit"],
+  "setup": ["npm install"],
+  "neighbours": [
+    { "name": "<routine name>", "schedule": "<when>", "state": "<path to its state file>", "takes": "<what the audit reads from it>" }
+  ],
+  "pages": ["https://<site>/"],
+  "metrics": {
+    "$comment": "Read-only PromQL, run for this week and the previous one. base: the query endpoint.",
+    "base": "",
+    "queries": {}
+  },
+  "groups": [
+    {
+      "id": "code",
+      "title": "Code and architecture",
+      "reviewers": ["code-reviewer", "silent-failure-hunter"],
+      "paths": ["src/"],
+      "checks": ["dead code and duplication", "oversized files", "shortcut: debt", "docs drift against the code"],
+      "collectors": ["git ls-files | xargs wc -l | sort -rn | head -20"]
+    }
+  ],
+  "rotation": ["code"]
+}

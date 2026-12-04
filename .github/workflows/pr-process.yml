@@ -1,0 +1,32 @@
+# Every PR, whoever wrote it, must show the ECC steps .claude/pipeline/RULES.md requires: the reviewers its diff
+# calls for (.claude/pipeline.json), a plan (or why none) and the pre-push checklist. The body is read live, so after
+# fixing the description a re-run of this job sees the fix. Installed once by the pipeline kit; if the repo already
+# has a cheap PR job, move the step there instead (each job bills at least a whole minute).
+name: PR process
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: pr-process-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  ecc:
+    name: PR process (ECC)
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # The runner's own Node runs the check: it has no dependencies.
+      # HEAD is the PR's merge commit and HEAD^1 its base.
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          node scripts/ci/pr-process-check.mjs --body-file "$RUNNER_TEMP/pr-body.md" --base HEAD^1 --head HEAD
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
