@@ -1,12 +1,12 @@
 // Entry point: the menu, the build screen and the battle loop (fixed 60 Hz rules step, render every frame).
 import { createBot, type Bot } from '../bot/bot.ts';
-import { DT, GRID } from '../rules/data.ts';
+import { DT } from '../rules/data.ts';
 import { createGame, step, type Input, type State } from '../rules/sim.ts';
 import { PRESETS, type Build } from '../rules/spell.ts';
 import { Sound } from './audio.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
-import { Grid } from './grid.ts';
+import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
 import { PALETTES, Scene } from './scene.ts';
 import { TITLE } from './sprites.ts';
@@ -42,13 +42,23 @@ interface Battle {
 
 let battle: Battle | null = null;
 let seedCounter = Date.now() % 100000;
-const prefs = { p1: 0, p2: 1, difficulty: 1 };
+/** Menu choices, by build name so saving or deleting a build does not shift them. */
+const prefs = { p1: PRESETS[0].name, p2: PRESETS[1].name, difficulty: 1 };
 try {
-  Object.assign(prefs, JSON.parse(localStorage.getItem('glyph.prefs') ?? '{}'));
-} catch {
-  // keep the defaults
+  const raw = JSON.parse(localStorage.getItem('glyph.prefs') ?? '{}') as Record<string, unknown>;
+  if (typeof raw.p1 === 'string') prefs.p1 = raw.p1;
+  if (typeof raw.p2 === 'string') prefs.p2 = raw.p2;
+  if (Number.isInteger(raw.difficulty) && (raw.difficulty as number) >= 0 && (raw.difficulty as number) < DIFFICULTY.length) prefs.difficulty = raw.difficulty as number;
+} catch (e) {
+  console.warn('Glyph: menu settings ignored', e);
 }
-const savePrefs = (): void => localStorage.setItem('glyph.prefs', JSON.stringify(prefs));
+const savePrefs = (): void => {
+  try {
+    localStorage.setItem('glyph.prefs', JSON.stringify(prefs));
+  } catch (e) {
+    console.warn('Glyph: cannot save menu settings', e);
+  }
+};
 
 function startBattle(mode: Mode, builds: [Build, Build]): void {
   const fx = new Fx();
@@ -68,16 +78,15 @@ function startBattle(mode: Mode, builds: [Build, Build]): void {
   if (mode !== 'demo') { overlay.innerHTML = ''; overlay.classList.add('hidden'); canvas.classList.remove('dim'); }
 }
 
-function pickBuild(i: number): Build {
-  const list = allBuilds();
-  return list[i] ?? PRESETS[0];
+function pickBuild(name: string): Build {
+  return allBuilds().find((b) => b.name === name) ?? PRESETS[0];
 }
 
 function showMenu(): void {
   overlay.classList.remove('hidden');
   canvas.classList.add('dim');
   const builds = allBuilds();
-  const opts = (sel: number): string => builds.map((b, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
+  const opts = (sel: string): string => builds.map((b, i) => `<option value="${i}" ${b.name === sel ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
   overlay.innerHTML = `
     <div class="panel menu">
       <pre class="title">${TITLE.map(esc).join('\n')}</pre>
@@ -94,8 +103,8 @@ function showMenu(): void {
       <p class="hint">Онлайн по ссылке появится в следующей версии. Лучше всего играть на большом экране.</p>
     </div>`;
   const sel = (id: string): HTMLSelectElement => overlay.querySelector(`#${id}`) as HTMLSelectElement;
-  sel('p1').addEventListener('change', (e) => { prefs.p1 = +(e.target as HTMLSelectElement).value; savePrefs(); });
-  sel('p2').addEventListener('change', (e) => { prefs.p2 = +(e.target as HTMLSelectElement).value; savePrefs(); });
+  sel('p1').addEventListener('change', (e) => { prefs.p1 = builds[+(e.target as HTMLSelectElement).value].name; savePrefs(); });
+  sel('p2').addEventListener('change', (e) => { prefs.p2 = builds[+(e.target as HTMLSelectElement).value].name; savePrefs(); });
   sel('diff').addEventListener('change', (e) => { prefs.difficulty = +(e.target as HTMLSelectElement).value; savePrefs(); });
   const go = (mode: Mode): void => { sound.unlock(); startBattle(mode, [pickBuild(prefs.p1), pickBuild(prefs.p2)]); };
   overlay.querySelector('#vsbot')?.addEventListener('click', () => go('bot'));
@@ -142,17 +151,52 @@ function inputs(b: Battle): [Input, Input] {
   return [p1, p2];
 }
 
+function showAfterMatch(b: Battle): void {
+  overlay.classList.remove('hidden');
+  overlay.innerHTML = `
+    <div class="panel after">
+      <div class="buttons">
+        <button id="again" class="big">Реванш</button>
+        <button id="change" class="big">Сменить билд</button>
+      </div>
+    </div>`;
+  overlay.querySelector('#again')?.addEventListener('click', () => startBattle(b.mode, b.builds));
+  overlay.querySelector('#change')?.addEventListener('click', showMenu);
+}
+
+function showError(e: unknown): void {
+  console.error('Glyph: the game loop stopped', e);
+  battle = null;
+  overlay.classList.remove('hidden');
+  overlay.innerHTML = `<div class="panel menu"><h2>Что-то сломалось</h2><p>${esc(String(e))}</p>
+    <button id="back" class="big">В меню</button></div>`;
+  overlay.querySelector('#back')?.addEventListener('click', showMenu);
+}
+
 let last = performance.now();
 let acc = 0;
 function frame(now: number): void {
+  requestAnimationFrame(frame);
+  try {
+    tick(now);
+  } catch (e) {
+    showError(e);
+  }
+}
+
+function tick(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   const b = battle;
   if (b) {
     if (b.mode !== 'demo') {
-      if (keys.take('Escape')) { showMenu(); requestAnimationFrame(frame); return; }
+      if (keys.take('Escape')) { showMenu(); return; }
       if (keys.take('KeyP')) b.paused = !b.paused;
-      if (b.state.phase === 'over' && keys.take('KeyR')) startBattle(b.mode, b.builds);
+      if (b.state.phase === 'over') {
+        if (keys.take('KeyR')) { startBattle(b.mode, b.builds); return; }
+        if (keys.take('KeyB')) { showMenu(); return; }
+        if (overlay.classList.contains('hidden') && b.state.phaseT > 0.8) showAfterMatch(b);
+      }
     } else if (b.state.phase === 'over' && b.state.phaseT > 3) startDemo();
     if (!b.paused) {
       acc += dt;
@@ -168,7 +212,6 @@ function frame(now: number): void {
     const pals: [typeof PALETTES[0], typeof PALETTES[1]] = [PALETTES[0], PALETTES[1]];
     battle?.scene.draw(b.state, b.paused ? 0 : dt, b.labels, pals, [b.mode !== 'demo', false], b.paused);
   }
-  requestAnimationFrame(frame);
 }
 
 showMenu();

@@ -2,7 +2,7 @@
 // rate and flags anything above 60 %. Usage: npm run balance -- [builds=60] [matchesPerBuild=20] [seed=1]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { rng } from '../src/bot/bot.ts';
-import { simulateMatch } from '../src/rules/match.ts';
+import { simulateMatch } from '../src/bot/match.ts';
 import { randomBuild } from '../src/rules/random-build.ts';
 import { PRESETS, encodeBuild, spellName, NAMES, type Build } from '../src/rules/spell.ts';
 

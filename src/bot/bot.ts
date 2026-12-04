@@ -1,6 +1,6 @@
 // A simple bot that plays any build through the same Input as a human.
 // It reads the State, never the internals of the rules, so it runs the same in the browser and the balance tool.
-import { PROJECTILE, SHIELD } from '../rules/data.ts';
+import { DT, MOD_FX, PROJECTILE, SHIELD } from '../rules/data.ts';
 import { mageCenter, type Input, type State } from '../rules/sim.ts';
 import { spellCost } from '../rules/spell.ts';
 
@@ -31,6 +31,7 @@ export function createBot(id: number, opts: BotOptions): Bot {
   const rand = rng(opts.seed);
   let castHold = -1;
   let holdT = 0;
+  let holdTarget = 0;
   let wander = 0;
   let wanderT = 0;
   let jumpHeld = false;
@@ -54,7 +55,7 @@ export function createBot(id: number, opts: BotOptions): Bot {
 
       // Movement: keep a preferred distance, wander a bit, climb when the lava rises.
       const preferred = 70;
-      wanderT -= 1 / 60;
+      wanderT -= DT;
       if (wanderT <= 0) { wander = rand() < 0.5 ? -1 : 1; wanderT = 0.6 + rand() * 1.2; }
       if (dist > preferred + 25) input.mx = Math.sign(dx);
       else if (dist < preferred - 25) input.mx = -Math.sign(dx);
@@ -71,7 +72,7 @@ export function createBot(id: number, opts: BotOptions): Bot {
       jumpHeld = input.jump;
 
       // Dodge: dash away from a projectile about to hit, or up out of the lava.
-      reactT -= 1 / 60;
+      reactT -= DT;
       const threat = s.projectiles.find((p) => p.owner !== id && Math.hypot(p.x - c.x, p.y - c.y) < 18 && (p.vx * (c.x - p.x) + p.vy * (c.y - p.y)) > 0);
       if (me.dashCharges > 0 && reactT <= 0 && (lavaClose && me.y > s.lavaY - 4 || (threat && rand() < 0.08 * opts.skill + 0.02))) {
         input.dash = true;
@@ -83,8 +84,8 @@ export function createBot(id: number, opts: BotOptions): Bot {
 
       // Casting.
       if (me.casting) {
-        holdT += 1 / 60;
-        if (castHold >= 0) input.cast[castHold] = holdT < 0.3 + rand() * 0.8;
+        holdT += DT;
+        if (castHold >= 0) input.cast[castHold] = holdT < holdTarget;
         return input;
       }
       castHold = -1;
@@ -114,6 +115,8 @@ export function createBot(id: number, opts: BotOptions): Bot {
       if (pick.x !== undefined && pick.y !== undefined) { input.aimX = pick.x; input.aimY = pick.y; }
       castHold = pick.slot;
       holdT = 0;
+      // Decide once how long to hold: a charge spell gets a random share of its extra charge time.
+      holdTarget = 0.45 + rand() * MOD_FX.chargeMax;
       return input;
     },
   };

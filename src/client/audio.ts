@@ -8,15 +8,20 @@ export class Sound {
 
   /** Browsers allow audio only after a user gesture. */
   unlock(): void {
-    if (this.ctx) return;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      return;
+    }
     try {
       this.ctx = new AudioContext();
       const len = this.ctx.sampleRate * 0.5;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    } catch {
-      this.ctx = null; // no audio on this browser: the game stays silent
+    } catch (e) {
+      console.warn('Glyph: audio disabled', e);
+      void this.ctx?.close();
+      this.ctx = null;
     }
   }
 

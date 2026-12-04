@@ -36,16 +36,26 @@ export function buildPoints(build: Build): number {
   return build.spells.reduce((sum, s) => sum + spellPoints(s), 0);
 }
 
-/** Returns the reasons a build is invalid, or an empty list. */
-export function validateBuild(build: Build): string[] {
+/** Returns the reasons a build is invalid, or an empty list. Accepts anything (saved builds come from storage). */
+export function validateBuild(input: unknown): string[] {
+  if (typeof input !== 'object' || input === null) return ['Билд не прочитан'];
+  const build = input as Partial<Build>;
   const errors: string[] = [];
-  if (build.spells.length !== 4) errors.push('В билде должно быть 4 заклинания');
-  build.spells.forEach((s, i) => {
+  if (typeof build.name !== 'string') errors.push('У билда нет имени');
+  if (!Array.isArray(build.spells) || build.spells.length !== 4) return [...errors, 'В билде должно быть 4 заклинания'];
+  build.spells.forEach((s: Partial<Spell> | null, i) => {
+    if (!s || !FORMS.includes(s.form as Form) || !ELEMENTS.includes(s.element as Element) || !Array.isArray(s.mods)
+      || !s.mods.every((m) => MODS.includes(m))) {
+      errors.push(`Заклинание ${i + 1}: неизвестная деталь`);
+      return;
+    }
     if (s.mods.length > MAX_MODS) errors.push(`Заклинание ${i + 1}: больше двух модификаторов`);
     if (new Set(s.mods).size !== s.mods.length) errors.push(`Заклинание ${i + 1}: модификатор повторяется`);
   });
-  if (buildPoints(build) > BUILD_BUDGET) errors.push(`Очков больше ${BUILD_BUDGET}`);
-  if (!MOVEMENTS.includes(build.movement)) errors.push('Неизвестный способ движения');
+  if (errors.length) return errors;
+  const pts = buildPoints(build as Build);
+  if (!Number.isFinite(pts) || pts > BUILD_BUDGET) errors.push(`Очков больше ${BUILD_BUDGET}`);
+  if (!MOVEMENTS.includes(build.movement as Movement)) errors.push('Неизвестный способ движения');
   return errors;
 }
 

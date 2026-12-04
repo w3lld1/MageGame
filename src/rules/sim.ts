@@ -17,7 +17,8 @@ export interface Input {
   cast: [boolean, boolean, boolean, boolean]; // held
 }
 
-export const NO_INPUT: Input = { mx: 0, jump: false, dash: false, aimX: 0, aimY: 0, cast: [false, false, false, false] };
+/** An idle input. Frozen: spread it and give a new `cast` array before changing casts. */
+export const NO_INPUT: Readonly<Input> = Object.freeze({ mx: 0, jump: false, dash: false, aimX: 0, aimY: 0, cast: Object.freeze([false, false, false, false]) as Input['cast'] });
 
 /** A spell being charged: beam telegraph or a held "charge" modifier. */
 export interface Casting {
@@ -100,6 +101,7 @@ export interface Lingering {
   y: number;
   radius: number;
   t: number;
+  statusCd: number;
 }
 
 export interface Block extends Rect {
@@ -111,7 +113,7 @@ export interface Block extends Rect {
   life: number;
   explode: boolean;
   drift: boolean;
-  contactCd: number;
+  contactCd: [number, number]; // per mage
 }
 
 /** Things the client draws or plays a sound for. The rules never read them back. */
@@ -130,7 +132,7 @@ export type GameEvent =
   | { type: 'projectileEnd'; x: number; y: number; element: Element }
   | { type: 'death'; mage: number; x: number; y: number }
   | { type: 'round'; winner: number | null }
-  | { type: 'match'; winner: number };
+  | { type: 'match'; winner: number | null };
 
 export type Phase = 'intro' | 'fight' | 'outro' | 'over';
 
@@ -143,6 +145,7 @@ export interface State {
   wins: [number, number];
   roundWinner: number | null;
   matchWinner: number | null;
+  matchOver: boolean; // true also for a drawn match
   lavaY: number;
   mages: Mage[];
   projectiles: Projectile[];
@@ -162,8 +165,10 @@ export function mageCenter(m: Mage): { x: number; y: number } {
   return { x: m.x, y: m.y - MAGE.hitH / 2 };
 }
 
-function movementStat<K extends string>(m: Mage, key: K, base: number): number {
-  const table = MOVEMENT[m.build.movement] as Record<string, number>;
+type MovementStat = 'hoverDrain' | 'hoverRise' | 'wallSlide' | 'wallJumpX' | 'wallJumpY' | 'wallJumpStamina' | 'dashCharges';
+
+function movementStat(m: Mage, key: MovementStat, base: number): number {
+  const table: Partial<Record<MovementStat, number>> = MOVEMENT[m.build.movement];
   return table[key] ?? base;
 }
 
@@ -182,7 +187,7 @@ function newMage(id: number, build: Build): Mage {
 /** A fresh match between two builds. */
 export function createGame(builds: [Build, Build]): State {
   const s: State = {
-    tick: 0, phase: 'intro', phaseT: 0, time: 0, round: 1, wins: [0, 0], roundWinner: null, matchWinner: null,
+    tick: 0, phase: 'intro', phaseT: 0, time: 0, round: 1, wins: [0, 0], roundWinner: null, matchWinner: null, matchOver: false,
     lavaY: ROUND.lavaFrom, mages: [], projectiles: [], zones: [], lingering: [], blocks: [], nextId: 1,
   };
   s.mages = builds.map((b, i) => newMage(i, b));
@@ -241,7 +246,9 @@ export function step(s: State, inputs: [Input, Input]): GameEvent[] {
       s.lavaY = ROUND.lavaFrom + (ROUND.lavaTo - ROUND.lavaFrom) * k;
     }
   }
-  for (const m of s.mages) {
+  // Alternate the update order so neither side always acts first.
+  const order = s.tick % 2 ? [s.mages[1], s.mages[0]] : s.mages;
+  for (const m of order) {
     const inp = fighting && m.hp > 0 ? inputs[m.id] : { ...NO_INPUT, aimX: m.aimX, aimY: m.aimY };
     updateMage(s, m, inp, ev);
     m.prev = inp;
@@ -249,10 +256,10 @@ export function step(s: State, inputs: [Input, Input]): GameEvent[] {
   updateProjectiles(s, ev);
   updateZones(s, ev);
   updateBlocks(s, ev);
-  updateLingering(s);
+  updateLingering(s, ev);
   if (fighting) checkRoundEnd(s, ev);
   else if (s.phase === 'outro' && s.phaseT >= ROUND.outroTime) {
-    if (s.matchWinner !== null) { s.phase = 'over'; s.phaseT = 0; }
+    if (s.matchWinner !== null || s.matchOver) { s.phase = 'over'; s.phaseT = 0; }
     else { s.round++; resetRound(s); }
   }
   return ev;
@@ -277,6 +284,12 @@ function checkRoundEnd(s: State, ev: GameEvent[]): void {
   if (winner !== null && s.wins[winner] >= ROUND.winsToMatch) {
     s.matchWinner = winner;
     ev.push({ type: 'match', winner });
+  } else if (s.round >= ROUND.maxRounds) {
+    // Too many draws: the match ends on the score, or as a draw.
+    const [w0, w1] = s.wins;
+    s.matchWinner = w0 === w1 ? null : w0 > w1 ? 0 : 1;
+    s.matchOver = true;
+    ev.push({ type: 'match', winner: s.matchWinner });
   }
   s.phase = 'outro';
   s.phaseT = 0;
@@ -286,12 +299,13 @@ function damage(s: State, m: Mage, amount: number, element: Element | 'lava', ev
   if (m.hp <= 0 || s.phase !== 'fight') return;
   if (element !== 'lava' && m.invulnT > 0) return;
   m.hp = Math.max(0, m.hp - amount);
-  m.hurtT = 0.25;
+  if (status || amount >= 1) m.hurtT = 0.25;
   const c = mageCenter(m);
   ev.push({ type: 'hit', mage: m.id, damage: amount, element, x: c.x, y: c.y });
   if (status && element !== 'lava') applyStatus(m, element);
 }
 
+/** A status from a hit: refreshes the timer; lightning also takes stamina once per application. */
 function applyStatus(m: Mage, element: Element): void {
   if (element === 'fire') m.burnT = ELEMENT_FX.fire.burnTime;
   else if (element === 'ice') m.slowT = ELEMENT_FX.ice.slowTime;
@@ -439,7 +453,7 @@ function updateCasting(s: State, m: Mage, inp: Input, ev: GameEvent[]): void {
     const held = inp.cast[c.slot];
     if (spell.form === 'shield') {
       // A held charged shield stays up while mana lasts.
-      m.mana -= SHIELD.holdManaPerSec * DT;
+      m.mana = Math.max(0, m.mana - SHIELD.holdManaPerSec * DT);
       m.shieldT = Math.max(m.shieldT, DT * 2);
       if (!held || c.t >= c.max || m.mana <= 0) { m.casting = null; m.shieldT = SHIELD.window; }
       return;
@@ -544,14 +558,14 @@ function release(s: State, m: Mage, spell: Spell, aimX: number, aimY: number, po
     for (const [ox, oy] of centers) {
       const b: Block = {
         id: s.nextId++, owner: m.id, element: spell.element, x: p.x + ox - w / 2, y: p.y + oy - h / 2, w, h,
-        hp, maxHp: hp, life: BLOCK.life * (has('fast') ? 0.7 : 1), explode: has('explode'), drift: has('homing'), contactCd: 0,
+        hp, maxHp: hp, life: BLOCK.life * (has('fast') ? 0.7 : 1), explode: has('explode'), drift: has('homing'), contactCd: [0, 0],
       };
       // Never trap a mage inside a new block.
       if (s.mages.some((mg) => mg.hp > 0 && overlaps(mageRect(mg), b))) continue;
       if (b.x < 0 || b.x + b.w > ARENA.w || b.y < 0) continue;
       s.blocks.push(b);
       const own = s.blocks.filter((x) => x.owner === m.id);
-      if (own.length > MAGE.maxBlocks) s.blocks.splice(s.blocks.indexOf(own[0]), 1);
+      if (own.length > MAGE.maxBlocks) removeBlock(s, own[0], ev);
     }
   }
 }
@@ -747,7 +761,7 @@ function updateZones(s: State, ev: GameEvent[]): void {
     const triggered = z.arm <= 0 && e.hp > 0 && e.invulnT <= 0 && distToRect(z.x, z.y, mageRect(e)) <= z.radius * 0.6;
     if (triggered || z.fuse <= 0) {
       explodeAt(s, z.owner, z.x, z.y, z.radius, z.damage, z.spell.element, ev);
-      s.lingering.push({ id: s.nextId++, owner: z.owner, element: z.spell.element, x: z.x, y: z.y, radius: z.radius, t: ZONE.lingering });
+      s.lingering.push({ id: s.nextId++, owner: z.owner, element: z.spell.element, x: z.x, y: z.y, radius: z.radius, t: ZONE.lingering, statusCd: 0 });
       if (z.rearm) { z.rearm = false; z.arm = ZONE.arm; z.fuse = ZONE.fuse; keep.push(z); }
       continue;
     }
@@ -756,13 +770,14 @@ function updateZones(s: State, ev: GameEvent[]): void {
   s.zones = keep;
 }
 
-function updateLingering(s: State): void {
+function updateLingering(s: State, ev: GameEvent[]): void {
   for (const l of s.lingering) {
     l.t -= DT;
+    l.statusCd = Math.max(0, l.statusCd - DT);
     const e = enemyOf(s, l.owner);
-    if (e.hp > 0 && distToRect(l.x, l.y, mageRect(e)) <= l.radius * 0.8) {
-      e.hp = Math.max(0, e.hp - ZONE.lingerDps * DT);
-      applyStatus(e, l.element);
+    if (e.hp > 0 && e.invulnT <= 0 && distToRect(l.x, l.y, mageRect(e)) <= l.radius * 0.8) {
+      damage(s, e, ZONE.lingerDps * DT, l.element, ev, false);
+      if (l.statusCd <= 0 && s.phase === 'fight') { applyStatus(e, l.element); l.statusCd = ZONE.lingerStatusRepeat; }
     }
   }
   s.lingering = s.lingering.filter((l) => l.t > 0);
@@ -771,7 +786,7 @@ function updateLingering(s: State): void {
 function updateBlocks(s: State, ev: GameEvent[]): void {
   for (const b of [...s.blocks]) {
     b.life -= DT;
-    b.contactCd = Math.max(0, b.contactCd - DT);
+    b.contactCd = [Math.max(0, b.contactCd[0] - DT), Math.max(0, b.contactCd[1] - DT)];
     if (b.life <= 0) { removeBlock(s, b, ev); continue; }
     if (b.drift) {
       const e = enemyOf(s, b.owner);
@@ -779,15 +794,14 @@ function updateBlocks(s: State, ev: GameEvent[]): void {
       const moved = { ...b, x: b.x + dir * MOD_FX.blockDrift * DT };
       if (!s.mages.some((m) => overlaps(mageRect(m), moved)) && moved.x > 0 && moved.x + moved.w < ARENA.w) b.x = moved.x;
     }
-    if (b.element === 'ice' || b.contactCd > 0) continue;
-    // Fire and lightning blocks hurt whoever touches them.
-    for (const m of s.mages) {
-      if (m.hp <= 0) continue;
-      const r = mageRect(m);
-      if (overlaps({ x: r.x - 0.6, y: r.y - 0.6, w: r.w + 1.2, h: r.h + 1.2 }, b)) {
-        applyStatus(m, b.element);
-        b.contactCd = BLOCK.contactCooldown;
-      }
+    if (b.element === 'ice' || s.phase !== 'fight') continue;
+    // Fire and lightning blocks hurt the enemy who touches them; the owner can stand on its own block.
+    const m = enemyOf(s, b.owner);
+    if (m.hp <= 0 || b.contactCd[m.id] > 0) continue;
+    const r = mageRect(m);
+    if (overlaps({ x: r.x - 0.6, y: r.y - 0.6, w: r.w + 1.2, h: r.h + 1.2 }, b)) {
+      applyStatus(m, b.element);
+      b.contactCd[m.id] = BLOCK.contactCooldown;
     }
   }
 }

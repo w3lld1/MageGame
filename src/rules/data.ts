@@ -1,12 +1,12 @@
 // Every balance number of the game lives here (GDD: "Числа лежат в одном файле").
-// Units: square world units (wu), seconds, wu/s; y grows downwards. The reference render grid is 240 x 70 characters,
-// and a character is about 1.7 times taller than wide, so one column is 1 wu and one row is ROW wu. The arena is
-// 240 x 120 wu. Vertical numbers below are written as `rows * ROW` where they were tuned in rows.
+// Units: square world units (wu), seconds, wu/s; y grows downwards. The arena is 240 x 120 wu. The rules do not know
+// the render grid: the client maps the arena onto it (240 x 70 characters by default, see src/client/grid.ts).
+// Vertical numbers were tuned on that reference grid, so they are written as `n * ROW`, ROW being the height of one
+// reference row in wu.
 
-export const GRID = { cols: 240, rows: 70 } as const;
 export const ARENA = { w: 240, h: 120 } as const;
-/** World units per character row. */
-export const ROW = ARENA.h / GRID.rows;
+/** Height of one reference row in wu (120 / 70); a tuning unit, not a link to the renderer. */
+export const ROW = 12 / 7;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -72,7 +72,7 @@ export const FORM: Record<Form, { mana: number; cooldown: number }> = {
 
 export const PROJECTILE = { speed: 92, damage: 12, radius: 1.2, life: 2.6, bounces: 2, splitAngle: 0.13, splitDamage: 0.65 };
 export const BEAM = { charge: 0.4, damage: 22, range: 150, halfWidth: 1.3 };
-export const ZONE = { range: 95, arm: 0.5, radius: 12, fuse: 3.0, damage: 18, lingering: 2.0, lingerDps: 6 };
+export const ZONE = { range: 95, arm: 0.5, radius: 12, fuse: 3.0, damage: 18, lingering: 2.0, lingerDps: 6, lingerStatusRepeat: 0.5 };
 export const BLOCK = { range: 70, life: 8, wall: { w: 4, h: 14 * ROW }, platform: { w: 18, h: 3 * ROW }, contactCooldown: 0.5 };
 export const SHIELD = { window: 0.3, radius: 17, reflectSpeedup: 1.2, holdMax: 1.0, holdManaPerSec: 20 };
 
@@ -96,4 +96,4 @@ export const ELEMENT_FX = {
   lightning: { projectileSpeed: 1.45, beamCharge: 0.75, shockTime: 1.0, shockStamina: 35, vsBlock: 1, blockHp: 35 },
 };
 
-export const ROUND = { length: 60, lavaStart: 40, lavaFrom: 66 * ROW, lavaTo: 6 * ROW, lavaDps: 55, lavaBounce: 70 * ROW, winsToMatch: 2, introTime: 1.5, outroTime: 2.0 };
+export const ROUND = { length: 60, lavaStart: 40, lavaFrom: 66 * ROW, lavaTo: 6 * ROW, lavaDps: 55, lavaBounce: 70 * ROW, winsToMatch: 2, maxRounds: 5, introTime: 1.5, outroTime: 2.0 };

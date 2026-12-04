@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAGE, ROUND, DT, ROW } from '../src/rules/data.ts';
-import { simulateMatch } from '../src/rules/match.ts';
+import { simulateMatch } from '../src/bot/match.ts';
 import { NO_INPUT, createGame, step, type Input, type State } from '../src/rules/sim.ts';
 import { PRESETS, buildPoints, decodeBuild, encodeBuild, spellCost, validateBuild } from '../src/rules/spell.ts';
 
@@ -117,7 +117,7 @@ describe('spells', () => {
     s.mages[0].build = { ...PRESETS[0], spells: [{ form: 'beam', element: 'fire', mods: [] }, ...PRESETS[0].spells.slice(1)] };
     s.mages[0].x = 104; s.mages[0].y = 50 * ROW;
     s.mages[1].x = 136; s.mages[1].y = 50 * ROW;
-    s.blocks.push({ id: 99, owner: 1, element: 'ice', x: 118, y: 30 * ROW, w: 4, h: 20 * ROW, hp: 500, maxHp: 500, life: 8, explode: false, drift: false, contactCd: 0 });
+    s.blocks.push({ id: 99, owner: 1, element: 'ice', x: 118, y: 30 * ROW, w: 4, h: 20 * ROW, hp: 500, maxHp: 500, life: 8, explode: false, drift: false, contactCd: [0, 0] });
     const hp = s.mages[1].hp;
     run(s, 1, (st) => { const i = idle(st); i[0] = { ...i[0], cast: [true, false, false, false] }; return i; });
     run(s, 40);

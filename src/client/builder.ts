@@ -4,18 +4,37 @@ import { NAMES, PRESETS, buildPoints, decodeBuild, encodeBuild, spellCost, valid
 
 const KEY = 'glyph.builds';
 
-export function loadBuilds(): Build[] {
+/** Everything stored, valid or not. Entries this version cannot read are kept, never overwritten. */
+function loadStored(): unknown[] {
+  let text: string | null = null;
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown;
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((b): b is Build => typeof b === 'object' && b !== null && validateBuild(b as Build).length === 0);
-  } catch {
-    return []; // a broken entry in storage: start with no saved builds
+    text = localStorage.getItem(KEY);
+    const raw = JSON.parse(text ?? '[]') as unknown;
+    if (Array.isArray(raw)) return raw;
+  } catch (e) {
+    console.warn('Glyph: saved builds are unreadable', e);
   }
+  if (text) {
+    try { localStorage.setItem(`${KEY}.corrupt`, text); } catch { /* storage unavailable: nothing more to keep */ }
+  }
+  return [];
 }
 
-function saveBuilds(builds: Build[]): void {
-  localStorage.setItem(KEY, JSON.stringify(builds));
+/** The saved builds this version can play. */
+export function loadBuilds(): Build[] {
+  return loadStored().filter((b): b is Build => validateBuild(b).length === 0);
+}
+
+/** Saves the playable builds and keeps the unreadable entries. Returns false when the browser refuses storage. */
+function saveBuilds(builds: Build[]): boolean {
+  const unreadable = loadStored().filter((b) => validateBuild(b).length > 0);
+  try {
+    localStorage.setItem(KEY, JSON.stringify([...builds, ...unreadable]));
+    return true;
+  } catch (e) {
+    console.warn('Glyph: cannot save builds', e);
+    return false;
+  }
 }
 
 /** Every build the player can pick: presets first, then saved ones. */
@@ -74,7 +93,7 @@ export function openBuilder(root: HTMLElement, onDone: () => void, start?: Build
         </div>
         <div class="row">
           <span>Код билда: <code id="code">${errors.length ? '—' : encodeBuild(b)}</code></span>
-          <button id="copy">Скопировать</button>
+          <button id="copy" ${errors.length ? 'disabled' : ''}>Скопировать</button>
           <input id="import" placeholder="вставь код друга" maxlength="9" size="12">
           <button id="load">Открыть</button>
         </div>
@@ -108,15 +127,21 @@ export function openBuilder(root: HTMLElement, onDone: () => void, start?: Build
     }));
     const q = <T extends HTMLElement>(id: string): T | null => root.querySelector<T>(`#${id}`);
     q<HTMLSelectElement>('base')?.addEventListener('change', (e) => {
-      const i = Number((e.target as HTMLSelectElement).value);
+      const v = (e.target as HTMLSelectElement).value;
+      if (v === '') return;
+      const i = Number(v);
       const src = allBuilds()[i];
       if (src) { b = clone(src); if (i < PRESETS.length) b.name = `${src.name} (моя)`; message = ''; render(); }
     });
     q<HTMLInputElement>('name')?.addEventListener('input', (e) => { b.name = (e.target as HTMLInputElement).value || 'Без имени'; });
-    q('copy')?.addEventListener('click', () => {
+    q('copy')?.addEventListener('click', async () => {
       const code = encodeBuild(b);
-      void navigator.clipboard?.writeText(code).catch(() => undefined);
-      message = `Код ${code} скопирован`;
+      try {
+        await navigator.clipboard.writeText(code);
+        message = `Код ${code} скопирован`;
+      } catch {
+        message = `Скопируй код вручную: ${code}`;
+      }
       render();
     });
     q('load')?.addEventListener('click', () => {
@@ -127,16 +152,14 @@ export function openBuilder(root: HTMLElement, onDone: () => void, start?: Build
       render();
     });
     q('save')?.addEventListener('click', () => {
-      const list = loadBuilds().filter((x) => x.name !== b.name);
       if (PRESETS.some((p) => p.name === b.name)) b.name = `${b.name} (моя)`;
+      const list = loadBuilds().filter((x) => x.name !== b.name);
       list.push(clone(b));
-      saveBuilds(list);
-      message = `Сохранено: ${b.name}`;
+      message = saveBuilds(list) ? `Сохранено: ${b.name}` : 'Не удалось сохранить: хранилище браузера недоступно';
       render();
     });
     q('delete')?.addEventListener('click', () => {
-      saveBuilds(loadBuilds().filter((x) => x.name !== b.name));
-      message = 'Удалено';
+      message = saveBuilds(loadBuilds().filter((x) => x.name !== b.name)) ? 'Удалено' : 'Не удалось удалить: хранилище браузера недоступно';
       render();
     });
     q('back')?.addEventListener('click', onDone);

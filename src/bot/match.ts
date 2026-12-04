@@ -1,6 +1,6 @@
-import { createBot } from '../bot/bot.ts';
-import { createGame, step, type State } from './sim.ts';
-import type { Build } from './spell.ts';
+import { createBot } from './bot.ts';
+import { createGame, step, type State } from '../rules/sim.ts';
+import type { Build } from '../rules/spell.ts';
 
 export interface MatchResult {
   winner: number | null;

@@ -1,10 +1,10 @@
 // Draws the game state into the character grid: arena, lava, spells, mages, effects and the HUD.
 import { PLATFORMS } from '../rules/arena.ts';
-import { ARENA, BEAM, GRID, MAGE, ROUND, ROW, SHIELD, type Element } from '../rules/data.ts';
+import { ARENA, BEAM, MAGE, ROUND, SHIELD, type Element } from '../rules/data.ts';
 import { mageCenter, type Mage, type State } from '../rules/sim.ts';
 import { spellCost, NAMES } from '../rules/spell.ts';
 import { ELEMENT_COLOR, row, type Fx } from './fx.ts';
-import type { Grid } from './grid.ts';
+import { GRID, type Grid } from './grid.ts';
 import { SPRITE_H, SPRITE_W, mageFrame, mirror, staffChars, type Pose, type Role } from './sprites.ts';
 
 export interface Palette {
@@ -31,6 +31,7 @@ const BG = '#06070b';
 export class Scene {
   private anims: Anim[] = [0, 1].map(() => ({ runPhase: 0, lastX: 0, blinkT: 2, deadT: 0 }));
   private t = 0;
+  private dt = 0;
   private stars: { x: number; y: number; ch: string; c: string }[] = [];
   private ruins: string[] = [];
 
@@ -64,6 +65,7 @@ export class Scene {
   draw(s: State, dt: number, labels: [string, string], palettes: [Palette, Palette], showAim: boolean[] = [true, true], paused = false): void {
     const g = this.grid;
     this.t += dt;
+    this.dt = dt;
     g.clear();
     this.background(s);
     this.lingering(s);
@@ -295,9 +297,9 @@ export class Scene {
     if (ghost < 0) {
       a.runPhase += Math.abs(m.x - a.lastX) / 2.2;
       a.lastX = m.x;
-      a.blinkT -= 1 / 60;
+      a.blinkT -= this.dt;
       if (a.blinkT < -0.12) a.blinkT = 2 + Math.random() * 3;
-      a.deadT = m.hp <= 0 ? a.deadT + 1 / 60 : 0;
+      a.deadT = m.hp <= 0 ? a.deadT + this.dt : 0;
     }
     const pose = ghost >= 0 ? 'run' : this.pose(m, a);
     const frameNo = pose === 'run' ? a.runPhase : pose === 'dead' ? a.deadT * 10 : this.t * 6;
@@ -414,7 +416,9 @@ export class Scene {
     if (s.phase === 'intro') { text = `РАУНД ${s.round}`; sub = s.phaseT > ROUND.introTime * 0.6 ? 'БОЙ!' : 'приготовьтесь'; }
     else if (s.phase === 'outro' || s.phase === 'over') {
       text = s.roundWinner === null ? 'НИЧЬЯ' : `РАУНД: ${labels[s.roundWinner]}`;
-      if (s.matchWinner !== null) { text = `ПОБЕДА: ${labels[s.matchWinner]}`; sub = s.phase === 'over' ? 'R — реванш   Esc — меню' : ''; }
+      if (s.matchWinner !== null) text = `ПОБЕДА: ${labels[s.matchWinner]}`;
+      else if (s.matchOver) text = 'МАТЧ: НИЧЬЯ';
+      if (s.phase === 'over') sub = 'R — реванш   B — сменить билд   Esc — меню';
     }
     if (text) this.box([text, sub]);
   }

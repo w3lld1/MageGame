@@ -1,15 +1,20 @@
 // Keyboard and mouse to rules Input. Player 1: WASD + mouse. Player 2 (same computer): arrows + , . / ' with aim
 // assist, since one mouse can serve only one player.
-import { ROW } from '../rules/data.ts';
+import { ARENA } from '../rules/data.ts';
+import { GRID } from './grid.ts';
 import { mageCenter, type Input, type State } from '../rules/sim.ts';
 
 export class Keys {
   readonly down = new Set<string>();
   mouse = { x: 0, y: 0, left: false, right: false };
+  /** Clicks shorter than one tick still cast: a press is latched until the next sample. */
+  private latch = { left: false, right: false };
   private pressed = new Set<string>();
 
   constructor(target: HTMLElement) {
     window.addEventListener('keydown', (e) => {
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement) return;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote'].includes(e.code)) e.preventDefault();
       if (!this.down.has(e.code)) this.pressed.add(e.code);
       this.down.add(e.code);
@@ -18,8 +23,8 @@ export class Keys {
     window.addEventListener('blur', () => { this.down.clear(); this.mouse.left = this.mouse.right = false; });
     target.addEventListener('mousemove', (e) => { this.mouse.x = e.offsetX; this.mouse.y = e.offsetY; });
     target.addEventListener('mousedown', (e) => {
-      if (e.button === 0) this.mouse.left = true;
-      if (e.button === 2) this.mouse.right = true;
+      if (e.button === 0) this.mouse.left = this.latch.left = true;
+      if (e.button === 2) this.mouse.right = this.latch.right = true;
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouse.left = false;
@@ -46,14 +51,17 @@ export class Keys {
   /** Player 1: A/D run, W or Space jump/hover, Shift dash, mouse aims, LMB/RMB/Q/E (or 1-4) cast. */
   player1(cellW: number, cellH: number): Input {
     const aimX = this.mouse.x / cellW;
-    const aimY = (this.mouse.y / cellH) * ROW;
+    const aimY = (this.mouse.y / cellH / GRID.rows) * ARENA.h;
+    const left = this.mouse.left || this.latch.left;
+    const right = this.mouse.right || this.latch.right;
+    this.latch.left = this.latch.right = false;
     return {
       mx: (this.has('KeyD') ? 1 : 0) - (this.has('KeyA') ? 1 : 0),
       jump: this.has('KeyW', 'Space'),
       dash: this.has('ShiftLeft', 'ShiftRight'),
       aimX,
       aimY,
-      cast: [this.mouse.left || this.has('Digit1'), this.mouse.right || this.has('Digit2'), this.has('KeyQ', 'Digit3'), this.has('KeyE', 'Digit4')],
+      cast: [left || this.has('Digit1'), right || this.has('Digit2'), this.has('KeyQ', 'Digit3'), this.has('KeyE', 'Digit4')],
     };
   }
 
