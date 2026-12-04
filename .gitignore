@@ -12,3 +12,4 @@ project.local.yaml
 .scratch/
 production/balance/*.md
 !production/balance/README.md
+.e2e-dist/

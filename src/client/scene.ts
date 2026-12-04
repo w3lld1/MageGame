@@ -32,6 +32,8 @@ export class Scene {
   private anims: Anim[] = [0, 1].map(() => ({ runPhase: 0, lastX: 0, blinkT: 2, deadT: 0 }));
   private t = 0;
   private dt = 0;
+  /** True when player 2 plays on the same keyboard (hotseat): the HUD then shows its keys. */
+  p2Keyboard = false;
   private stars: { x: number; y: number; ch: string; c: string }[] = [];
   private ruins: string[] = [];
 
@@ -387,7 +389,7 @@ export class Scene {
       const dashTxt = `РЫВОК ${pips}`;
       g.text(rtl ? GRID.cols - 2 - dashTxt.length : 2, 5, dashTxt, '#c0c8d8');
       // Spell slots.
-      const keys = i === 0 ? ['ЛКМ', 'ПКМ', 'Q', 'E'] : [',', '.', '/', "'"];
+      const keys = i === 1 && this.p2Keyboard ? [',', '.', '/', "'"] : ['ЛКМ', 'ПКМ', 'Q', 'E'];
       m.build.spells.forEach((sp, k) => {
         const cd = m.cooldowns[k];
         const cost = spellCost(sp);

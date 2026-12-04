@@ -1,17 +1,25 @@
 // Entry point: the menu, the build screen and the battle loop (fixed 60 Hz rules step, render every frame).
 import { createBot, type Bot } from '../bot/bot.ts';
 import { DT } from '../rules/data.ts';
-import { createGame, step, type Input, type State } from '../rules/sim.ts';
+import { NO_INPUT, createGame, step, type GameEvent, type Input, type State } from '../rules/sim.ts';
 import { PRESETS, type Build } from '../rules/spell.ts';
 import { Sound } from './audio.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
+import { hostRoom, joinRoom, newRoomCode, type Link, type NetMessage } from './net.ts';
 import { PALETTES, Scene } from './scene.ts';
 import { TITLE } from './sprites.ts';
 
-type Mode = 'bot' | 'hotseat' | 'demo';
+type Mode = 'bot' | 'hotseat' | 'demo' | 'online';
+
+interface Net {
+  role: 'host' | 'guest';
+  link: Link;
+  remote: Input;
+  pending: GameEvent[];
+}
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
@@ -38,6 +46,7 @@ interface Battle {
   fx: Fx;
   scene: Scene;
   paused: boolean;
+  net: Net | null;
 }
 
 let battle: Battle | null = null;
@@ -60,7 +69,8 @@ const savePrefs = (): void => {
   }
 };
 
-function startBattle(mode: Mode, builds: [Build, Build]): void {
+function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null): void {
+  if (battle?.net && battle.net !== net) battle.net.link.close();
   const fx = new Fx();
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
@@ -69,11 +79,14 @@ function startBattle(mode: Mode, builds: [Build, Build]): void {
     builds,
     bots: mode === 'demo' ? [createBot(0, { skill: 0.7, seed: seedCounter++ }), createBot(1, { skill: 0.7, seed: seedCounter++ })]
       : mode === 'bot' ? [null, createBot(1, { skill, seed: seedCounter++ })] : [null, null],
-    labels: mode === 'bot' ? ['Ты', `Бот (${DIFFICULTY[prefs.difficulty].name})`] : mode === 'hotseat' ? ['Игрок 1', 'Игрок 2'] : ['Бот', 'Бот'],
+    labels: mode === 'bot' ? ['Ты', `Бот (${DIFFICULTY[prefs.difficulty].name})`] : mode === 'hotseat' ? ['Игрок 1', 'Игрок 2']
+      : mode === 'online' ? (net?.role === 'host' ? ['Ты', 'Гость'] : ['Хозяин', 'Ты']) : ['Бот', 'Бот'],
     fx,
     scene: new Scene(grid, fx),
     paused: false,
+    net,
   };
+  battle.scene.p2Keyboard = mode === 'hotseat';
   keys.clearPressed();
   if (mode !== 'demo') { overlay.innerHTML = ''; overlay.classList.add('hidden'); canvas.classList.remove('dim'); }
 }
@@ -97,10 +110,11 @@ function showMenu(): void {
       <div class="buttons">
         <button id="vsbot" class="big">Бой с ботом</button>
         <button id="hotseat" class="big">Двое за одним компьютером</button>
+        <button id="online" class="big">Онлайн по ссылке</button>
         <button id="builder" class="big">Конструктор билдов</button>
         <button id="help">Управление</button>
       </div>
-      <p class="hint">Онлайн по ссылке появится в следующей версии. Лучше всего играть на большом экране.</p>
+      <p class="hint">Лучше всего играть на большом экране.</p>
     </div>`;
   const sel = (id: string): HTMLSelectElement => overlay.querySelector(`#${id}`) as HTMLSelectElement;
   sel('p1').addEventListener('change', (e) => { prefs.p1 = builds[+(e.target as HTMLSelectElement).value].name; savePrefs(); });
@@ -111,6 +125,7 @@ function showMenu(): void {
   overlay.querySelector('#hotseat')?.addEventListener('click', () => go('hotseat'));
   overlay.querySelector('#builder')?.addEventListener('click', () => openBuilder(overlay, showMenu, pickBuild(prefs.p1)));
   overlay.querySelector('#help')?.addEventListener('click', showHelp);
+  overlay.querySelector('#online')?.addEventListener('click', () => { sound.unlock(); showOnline(); });
   if (!battle || battle.mode !== 'demo') startDemo();
 }
 
@@ -146,9 +161,79 @@ function showHelp(): void {
 
 function inputs(b: Battle): [Input, Input] {
   const s = b.state;
+  if (b.net) return [keys.player1(cell.cellW, cell.cellH), b.net.remote];
   const p1 = b.bots[0] ? b.bots[0].think(s) : keys.player1(cell.cellW, cell.cellH);
   const p2 = b.bots[1] ? b.bots[1].think(s) : keys.player2(s);
   return [p1, p2];
+}
+
+function roomUrl(code: string): string {
+  return `${location.origin}${location.pathname}?room=${code}`;
+}
+
+/** Wires a link into a battle: the host steps the rules, the guest mirrors snapshots. */
+function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
+  const net: Net = { role, link, remote: { ...NO_INPUT, cast: [false, false, false, false] }, pending: [] };
+  link.onMessage((m: NetMessage) => {
+    if (role === 'host' && m.t === 'hello') {
+      const builds: [Build, Build] = [myBuild, m.build];
+      link.send({ t: 'start', builds });
+      startBattle('online', builds, net);
+    }
+    else if (role === 'host' && m.t === 'in') net.remote = m.input;
+    else if (role === 'guest' && m.t === 'start') startBattle('online', m.builds, net);
+    else if (role === 'guest' && m.t === 'snap' && battle?.net === net) {
+      battle.state = m.state;
+      battle.fx.consume(m.events, m.state);
+      sound.play(m.events);
+    }
+  });
+  link.onClose(() => {
+    if (battle?.net === net || !battle) showMessage('Соединение потеряно', 'Соперник отключился или сеть пропала.');
+  });
+  if (role === 'guest') link.send({ t: 'hello', build: myBuild });
+}
+
+function showMessage(title: string, text: string): void {
+  if (battle?.net) battle.net.link.close();
+  battle = null;
+  overlay.classList.remove('hidden');
+  canvas.classList.add('dim');
+  overlay.innerHTML = `<div class="panel menu"><h2>${esc(title)}</h2><p>${esc(text)}</p><button id="back" class="big">В меню</button></div>`;
+  overlay.querySelector('#back')?.addEventListener('click', () => { history.replaceState(null, '', location.pathname); showMenu(); });
+}
+
+function showOnline(): void {
+  const code = newRoomCode();
+  const url = roomUrl(code);
+  overlay.innerHTML = `
+    <div class="panel menu">
+      <h2>Онлайн по ссылке</h2>
+      <p>Отправь ссылку другу. Бой начнётся, когда он её откроет. Твой билд: <b>${esc(pickBuild(prefs.p1).name)}</b>.</p>
+      <div class="row"><code id="url">${esc(url)}</code></div>
+      <div class="row"><button id="copy">Скопировать ссылку</button><span id="status" class="hint">Открываю комнату…</span></div>
+      <p class="hint">Связь идёт напрямую между браузерами. В некоторых сетях (корпоративных, мобильных) она может не установиться.</p>
+      <button id="back">Назад</button>
+    </div>`;
+  const status = overlay.querySelector('#status') as HTMLElement;
+  overlay.querySelector('#copy')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(url); status.textContent = 'Ссылка скопирована. Жду соперника…'; }
+    catch { status.textContent = 'Скопируй ссылку вручную.'; }
+  });
+  let cancelled = false;
+  overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; showMenu(); });
+  hostRoom(code, () => { if (!cancelled) status.textContent = 'Комната открыта. Жду соперника…'; })
+    .then((link) => { if (cancelled) link.close(); else attach(link, 'host', pickBuild(prefs.p1)); })
+    .catch((e: unknown) => { if (!cancelled) showMessage('Комната не открылась', String(e)); });
+}
+
+function joinFromUrl(code: string): void {
+  overlay.classList.remove('hidden');
+  overlay.innerHTML = `<div class="panel menu"><h2>Подключаюсь к комнате ${esc(code)}…</h2>
+    <p>Твой билд: <b>${esc(pickBuild(prefs.p1).name)}</b>. Сменить его можно в меню после боя.</p></div>`;
+  joinRoom(code)
+    .then((link) => attach(link, 'guest', pickBuild(prefs.p1)))
+    .catch((e: unknown) => showMessage('Не удалось подключиться', String(e)));
 }
 
 function showAfterMatch(b: Battle): void {
@@ -160,8 +245,15 @@ function showAfterMatch(b: Battle): void {
         <button id="change" class="big">Сменить билд</button>
       </div>
     </div>`;
-  overlay.querySelector('#again')?.addEventListener('click', () => startBattle(b.mode, b.builds));
+  overlay.querySelector('#again')?.addEventListener('click', () => rematch(b));
+  if (b.net?.role === 'guest') overlay.querySelector('#again')?.replaceWith(Object.assign(document.createElement('p'), { textContent: 'Реванш запускает хозяин комнаты.' }));
   overlay.querySelector('#change')?.addEventListener('click', showMenu);
+}
+
+function rematch(b: Battle): void {
+  if (b.net?.role === 'guest') return;
+  if (b.net) b.net.link.send({ t: 'start', builds: b.builds });
+  startBattle(b.mode, b.builds, b.net);
 }
 
 function showError(e: unknown): void {
@@ -185,34 +277,47 @@ function frame(now: number): void {
 }
 
 function tick(now: number): void {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   const b = battle;
   if (b) {
     if (b.mode !== 'demo') {
-      if (keys.take('Escape')) { showMenu(); return; }
-      if (keys.take('KeyP')) b.paused = !b.paused;
+      if (keys.take('Escape')) { if (b.net) { b.net.link.close(); battle = null; } history.replaceState(null, '', location.pathname); showMenu(); return; }
+      if (keys.take('KeyP') && !b.net) b.paused = !b.paused;
       if (b.state.phase === 'over') {
-        if (keys.take('KeyR')) { startBattle(b.mode, b.builds); return; }
+        if (keys.take('KeyR')) { rematch(b); return; }
         if (keys.take('KeyB')) { showMenu(); return; }
         if (overlay.classList.contains('hidden') && b.state.phaseT > 0.8) showAfterMatch(b);
       }
     } else if (b.state.phase === 'over' && b.state.phaseT > 3) startDemo();
-    if (!b.paused) {
+    if (b.net?.role === 'guest') {
+      acc += dt;
+      while (acc >= DT) { acc -= DT; b.net.link.send({ t: 'in', input: keys.player1(cell.cellW, cell.cellH) }); }
+      b.fx.emit(b.state, dt);
+      b.fx.update(dt);
+    } else if (!b.paused) {
       acc += dt;
       while (acc >= DT) {
         acc -= DT;
         const ev = step(b.state, inputs(b));
         b.fx.consume(ev, b.state);
         if (b.mode !== 'demo') sound.play(ev);
+        if (b.net) {
+          b.net.pending.push(...ev);
+          // Snapshots at 30 per second (GDD Network).
+          if (b.state.tick % 2 === 0) { b.net.link.send({ t: 'snap', state: b.state, events: b.net.pending }); b.net.pending = []; }
+        }
       }
       b.fx.emit(b.state, dt);
       b.fx.update(dt);
     }
     const pals: [typeof PALETTES[0], typeof PALETTES[1]] = [PALETTES[0], PALETTES[1]];
-    battle?.scene.draw(b.state, b.paused ? 0 : dt, b.labels, pals, [b.mode !== 'demo', false], b.paused);
+    const aim = b.net ? [b.net.role === 'host', b.net.role === 'guest'] : [b.mode !== 'demo', false];
+    battle?.scene.draw(b.state, b.paused ? 0 : dt, b.labels, pals, aim, b.paused);
   }
 }
 
-showMenu();
+const room = new URLSearchParams(location.search).get('room');
+if (room && /^[a-z0-9]{4,12}$/.test(room)) joinFromUrl(room);
+else showMenu();
 requestAnimationFrame(frame);
