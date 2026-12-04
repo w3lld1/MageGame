@@ -8,12 +8,17 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "lint": "tsc --noEmit",
-    "balance": "node --experimental-strip-types tools/balance.ts"
+    "balance": "node --experimental-strip-types tools/balance.ts",
+    "e2e": "node tests/e2e/online.e2e.cjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "peer": "^1.0.2",
     "typescript": "^5.9.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.5"
   }
 }

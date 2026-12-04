@@ -234,3 +234,26 @@ describe('build data', () => {
     expect(validateBuild({ ...PRESETS[0], spells: [{ form: 'beam', element: 'fire', mods: ['nope'] }, ...PRESETS[0].spells.slice(1)] }).length).toBeGreaterThan(0);
   });
 });
+
+describe('online input from the peer', () => {
+  it('clamps and rebuilds an untrusted input', async () => {
+    const { cleanInput, cleanBuild } = await import('../src/client/net.ts');
+    const i = cleanInput({ mx: 99, jump: 'yes', aimX: NaN, aimY: 1e9, cast: [true, 1, null] });
+    expect(i).toEqual({ mx: 1, jump: false, dash: false, aimX: 0, aimY: 240, cast: [true, false, false, false] });
+    expect(cleanInput(null).cast).toEqual([false, false, false, false]);
+    expect(cleanBuild({ name: 'x', movement: 'hover', spells: [] })).toBeNull();
+    expect(cleanBuild(PRESETS[0])).toEqual(PRESETS[0]);
+  });
+
+  it('accepts a real snapshot and drops malformed ones', async () => {
+    const { isSnapshot } = await import('../src/client/net.ts');
+    const state = createGame([PRESETS[0], PRESETS[1]]);
+    expect(isSnapshot({ t: 'snap', state, events: [] })).toBe(true);
+    expect(isSnapshot(JSON.parse(JSON.stringify({ t: 'snap', state, events: [] })))).toBe(true);
+    expect(isSnapshot({ t: 'snap', state: { ...state, mages: [state.mages[0]] }, events: [] })).toBe(false);
+    expect(isSnapshot({ t: 'snap', state: { ...state, blocks: null }, events: [] })).toBe(false);
+    expect(isSnapshot({ t: 'snap', state, events: 'x' })).toBe(false);
+    expect(isSnapshot({ t: 'in', state, events: [] })).toBe(false);
+    expect(isSnapshot(null)).toBe(false);
+  });
+});

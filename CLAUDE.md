@@ -49,6 +49,8 @@ reviewer, which files count as code and how many pre-push steps there are: `.cla
 
 - **Rules module is pure.** `src/rules/` has no DOM and no `Math.random`: the client, the bots and the balance tool run
   the same deterministic simulation. Every balance number lives in `src/rules/data.ts`.
+- **Online is peer to peer for now:** the host's browser runs the rules and sends snapshots (`src/client/net.ts`), the
+  public PeerJS broker only introduces the peers. The room server of the GDD replaces it later.
 - **Graphics are strict ASCII** (no block or Braille characters); UI text may be Russian.
 - **Deploy:** per merge. Every push to `main` runs `.github/workflows/pages.yml` (tests, build, GitHub Pages). There is
   no server yet; the workflow ignores `no-deploy`, so every merge redeploys.
@@ -72,6 +74,7 @@ npm test               # rules unit tests (vitest)
 npm run lint           # tsc --noEmit
 npm run build          # dist/ for GitHub Pages
 npm run balance -- 200 30 1   # night balance run: builds, matches per build, seed -> production/balance/
+npm run e2e            # online duel end to end: local PeerJS broker + two Chromium pages (Playwright must be installed)
 ```
 
 ## Memory

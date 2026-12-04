@@ -100,7 +100,7 @@ function stamp(out: Frame, part: Part, row: number, col = 0): void {
 /** Builds one frame of the mage, facing right. */
 export function mageFrame(p: PoseParams): Frame {
   const out: Frame = Array.from({ length: SPRITE_H }, EMPTY_ROW);
-  const f = Math.floor(p.frame);
+  const f = Math.max(0, Math.floor(p.frame || 0));
   const bob = p.pose === 'idle' ? (Math.floor(f / 2) % 2) : p.pose === 'run' ? (f % 2) : 0;
   const tip = p.pose === 'run' || p.pose === 'fall' || p.pose === 'hover' ? 1 + (Math.floor(f / 2) % 2) : (Math.floor(f / 3) % 3 === 2 ? 2 : 0);
   // Cloak flutters behind (left side when facing right).
