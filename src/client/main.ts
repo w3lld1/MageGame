@@ -182,7 +182,7 @@ function roomUrl(code: string): string {
 
 /** The guest's input for one host step: held keys from the latest message, plus any tap since the last step. */
 function remoteInput(net: Net): Input {
-  if (performance.now() - net.remoteAt > REMOTE_STALE_MS) return { ...idle(), aimX: net.remote.aimX, aimY: net.remote.aimY };
+  if (performance.now() - net.remoteAt > REMOTE_STALE_MS) { net.taps = idle(); return { ...idle(), aimX: net.remote.aimX, aimY: net.remote.aimY }; }
   const r = net.remote;
   const t = net.taps;
   const inp: Input = { ...r, jump: r.jump || t.jump, dash: r.dash || t.dash, cast: [r.cast[0] || t.cast[0], r.cast[1] || t.cast[1], r.cast[2] || t.cast[2], r.cast[3] || t.cast[3]] };
@@ -252,9 +252,11 @@ function showOnline(): void {
   });
   let cancelled = false;
   const room = hostRoom(code, () => { if (!cancelled) status.textContent = 'Комната открыта. Жду соперника…'; });
-  overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; room.cancel(); showMenu(); });
+  let open: Link | null = null;
+  // Back also drops a guest who connected but has not sent its build yet, so a late hello cannot pull us into a fight.
+  overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; room.cancel(); if (battle?.net?.link !== open) open?.close(); showMenu(); });
   room.link
-    .then((link) => { if (cancelled) link.close(); else attach(link, 'host', pickBuild(prefs.p1)); })
+    .then((link) => { if (cancelled) link.close(); else { open = link; attach(link, 'host', pickBuild(prefs.p1)); } })
     .catch((e: unknown) => { if (!cancelled) showMessage('Комната не открылась', String(e)); });
 }
 

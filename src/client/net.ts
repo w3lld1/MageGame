@@ -104,17 +104,17 @@ export interface Room {
 /** Opens a room; `link` resolves when a guest connects. `onReady` runs once the broker accepted the code. */
 export function hostRoom(code: string, onReady: () => void): Room {
   const peer = new Peer(PREFIX + code, brokerOptions());
-  let taken = false;
   let linked = false;
   const link = new Promise<Link>((resolve, reject) => {
     peer.on('open', onReady);
     peer.on('error', (e) => { if (!linked) { peer.destroy(); reject(e); } });
-    peer.on('connection', (conn) => {
-      // One guest per room: a second visitor of the same link is turned away.
-      if (taken) { conn.on('open', () => conn.close()); return; }
-      taken = true;
-      conn.on('open', () => { linked = true; resolve(wrap(peer, conn)); });
-    });
+    // One guest per room: the first connection that opens wins, later ones are closed. A connection that never opens
+    // does not lock the room, so the same link can be retried.
+    peer.on('connection', (conn) => conn.on('open', () => {
+      if (linked) { conn.close(); return; }
+      linked = true;
+      resolve(wrap(peer, conn));
+    }));
   });
   return { link, cancel: () => { if (!linked) peer.destroy(); } };
 }
