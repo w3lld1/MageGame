@@ -8,7 +8,7 @@ import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
-import { hostRoom, joinRoom, newRoomCode, type Link, type NetMessage } from './net.ts';
+import { cleanBuild, cleanInput, hostRoom, joinRoom, newRoomCode, type Link, type NetMessage } from './net.ts';
 import { PALETTES, Scene } from './scene.ts';
 import { TITLE } from './sprites.ts';
 
@@ -176,11 +176,13 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
   const net: Net = { role, link, remote: { ...NO_INPUT, cast: [false, false, false, false] }, pending: [] };
   link.onMessage((m: NetMessage) => {
     if (role === 'host' && m.t === 'hello') {
-      const builds: [Build, Build] = [myBuild, m.build];
+      const theirs = cleanBuild(m.build);
+      if (!theirs) { showMessage('Билд соперника не подходит', 'Он нарушает правила конструктора.'); return; }
+      const builds: [Build, Build] = [myBuild, theirs];
       link.send({ t: 'start', builds });
       startBattle('online', builds, net);
     }
-    else if (role === 'host' && m.t === 'in') net.remote = m.input;
+    else if (role === 'host' && m.t === 'in') net.remote = cleanInput(m.input);
     else if (role === 'guest' && m.t === 'start') startBattle('online', m.builds, net);
     else if (role === 'guest' && m.t === 'snap' && battle?.net === net) {
       battle.state = m.state;

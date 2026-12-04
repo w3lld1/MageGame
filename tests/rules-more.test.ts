@@ -234,3 +234,14 @@ describe('build data', () => {
     expect(validateBuild({ ...PRESETS[0], spells: [{ form: 'beam', element: 'fire', mods: ['nope'] }, ...PRESETS[0].spells.slice(1)] }).length).toBeGreaterThan(0);
   });
 });
+
+describe('online input from the peer', () => {
+  it('clamps and rebuilds an untrusted input', async () => {
+    const { cleanInput, cleanBuild } = await import('../src/client/net.ts');
+    const i = cleanInput({ mx: 99, jump: 'yes', aimX: NaN, aimY: 1e9, cast: [true, 1, null] });
+    expect(i).toEqual({ mx: 1, jump: false, dash: false, aimX: 0, aimY: 240, cast: [true, false, false, false] });
+    expect(cleanInput(null).cast).toEqual([false, false, false, false]);
+    expect(cleanBuild({ name: 'x', movement: 'hover', spells: [] })).toBeNull();
+    expect(cleanBuild(PRESETS[0])).toEqual(PRESETS[0]);
+  });
+});
