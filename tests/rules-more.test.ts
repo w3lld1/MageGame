@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/bot/bot.ts';
 import { simulateMatch } from '../src/bot/match.ts';
-import { DT, MAGE, ROUND, ROW, ZONE } from '../src/rules/data.ts';
+import { BLOCK, DT, MAGE, ROUND, ROW, ZONE } from '../src/rules/data.ts';
 import { randomBuild } from '../src/rules/random-build.ts';
 import { NO_INPUT, createGame, step, type Input, type State } from '../src/rules/sim.ts';
 import { PRESETS, decodeBuild, spellCost, validateBuild, type Build, type Spell } from '../src/rules/spell.ts';
@@ -153,7 +153,31 @@ describe('blocks', () => {
     s.blocks.push({ id: 2, owner: 0, element: 'fire', x: b.x - 6, y: b.y, w: 12, h: 4, hp: 50, maxHp: 50, life: 5, explode: false, drift: false, contactCd: [0, 0] });
     run(s, 3);
     expect(a.burnT).toBe(0);
+    expect(a.hp).toBe(MAGE.hp);
     expect(b.burnT).toBeGreaterThan(0);
+    const hit = MAGE.hp - b.hp;
+    expect(hit).toBeGreaterThanOrEqual(BLOCK.contactDamage);
+    // No second contact hit inside the cooldown: only the burn ticks.
+    run(s, Math.floor(BLOCK.contactCooldown / DT) - 5);
+    expect(MAGE.hp - b.hp).toBeLessThan(hit + BLOCK.contactDamage);
+  });
+  it('an ice block does no contact damage', () => {
+    const s = fight();
+    face(s, 60);
+    const b = s.mages[1];
+    s.blocks.push({ id: 3, owner: 0, element: 'ice', x: b.x - 6, y: b.y, w: 12, h: 4, hp: 50, maxHp: 50, life: 5, explode: false, drift: false, contactCd: [0, 0] });
+    run(s, 30);
+    expect(b.hp).toBe(MAGE.hp);
+  });
+  it('a block that would trap a mage is not placed and costs nothing', () => {
+    const s = fight(withSpell(PRESETS[0], { form: 'block', element: 'ice', mods: [] }));
+    face(s, 30);
+    const [me, foe] = s.mages;
+    const mana = me.mana;
+    cast0(s, { aimX: foe.x, aimY: foe.y - MAGE.hitH / 2 });
+    expect(s.blocks.length).toBe(0);
+    expect(me.cooldowns[0]).toBe(0);
+    expect(me.mana).toBeGreaterThanOrEqual(mana);
   });
 });
 

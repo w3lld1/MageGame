@@ -65,7 +65,7 @@ export const COST_PER_POINT = { mana: 0.15, cooldown: 0.12 };
 export const FORM: Record<Form, { mana: number; cooldown: number }> = {
   projectile: { mana: 9, cooldown: 0.38 },
   beam: { mana: 22, cooldown: 1.6 },
-  zone: { mana: 18, cooldown: 2.6 },
+  zone: { mana: 22, cooldown: 2.6 },
   block: { mana: 14, cooldown: 1.2 },
   shield: { mana: 15, cooldown: 2.4 },
 };
@@ -73,7 +73,7 @@ export const FORM: Record<Form, { mana: number; cooldown: number }> = {
 export const PROJECTILE = { speed: 115, damage: 15, radius: 1.2, life: 2.6, bounces: 3, splitAngle: 0.13, splitDamage: 0.65 };
 export const BEAM = { charge: 0.4, damage: 22, range: 150, halfWidth: 1.3 };
 export const ZONE = { range: 95, arm: 0.6, radius: 10, fuse: 3.0, damage: 15, lingering: 2.0, lingerDps: 4, lingerStatusRepeat: 0.5 };
-export const BLOCK = { range: 70, life: 8, wall: { w: 4, h: 14 * ROW }, platform: { w: 18, h: 3 * ROW }, contactCooldown: 0.5, contactDamage: 7 };
+export const BLOCK = { range: 70, life: 8, wall: { w: 4, h: 14 * ROW }, platform: { w: 18, h: 3 * ROW }, contactCooldown: 1.0, contactDamage: 7 };
 export const SHIELD = { window: 0.3, radius: 17, reflectSpeedup: 1.2, holdMax: 1.0, holdManaPerSec: 20 };
 
 export const MOD_FX = {
