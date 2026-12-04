@@ -71,6 +71,19 @@ export function createBot(id: number, opts: BotOptions): Bot {
       if (!me.grounded && jumpHeld && me.stamina > 20 && me.vy > 0 && rand() < 0.6) input.jump = true;
       jumpHeld = input.jump;
 
+      // Step out of enemy zones (they are telegraphed, a human sees them arm).
+      const zone = s.zones.find((z) => z.owner !== id && Math.hypot(z.x - c.x, z.y - c.y) < z.radius + 8);
+      if (zone) {
+        input.mx = Math.sign(c.x - zone.x) || 1;
+        if (zone.arm < 0.25 && me.dashCharges > 0 && reactT <= 0 && rand() < 0.15 + 0.5 * opts.skill) {
+          input.dash = true;
+          input.aimX = c.x + input.mx * 20;
+          input.aimY = c.y - 6;
+          reactT = 0.4;
+          return input;
+        }
+      }
+
       // Dodge: dash away from a projectile about to hit, or up out of the lava.
       reactT -= DT;
       const threat = s.projectiles.find((p) => p.owner !== id && Math.hypot(p.x - c.x, p.y - c.y) < 18 && (p.vx * (c.x - p.x) + p.vy * (c.y - p.y)) > 0);
@@ -104,6 +117,7 @@ export function createBot(id: number, opts: BotOptions): Bot {
           const beamComing = foe.casting && foe.build.spells[foe.casting.slot].form === 'beam';
           if (beamComing) { score = 2.5; x = c.x + Math.sign(dx) * 7; y = c.y; }
           else if (lavaClose) { score = 2; x = c.x; y = me.y + 3; }
+          else if (sp.element !== 'ice' && dist < 70) { score = 0.9; x = f.x - Math.sign(dx) * 7 + foe.vx * 0.3; y = f.y; }
           else { score = 0.35; x = c.x + dx * 0.4; y = c.y + dy * 0.4; }
         }
         if (score > 0) options.push({ slot, score: score * (0.6 + rand() * 0.8), x, y });

@@ -800,7 +800,7 @@ function updateBlocks(s: State, ev: GameEvent[]): void {
     if (m.hp <= 0 || b.contactCd[m.id] > 0) continue;
     const r = mageRect(m);
     if (overlaps({ x: r.x - 0.6, y: r.y - 0.6, w: r.w + 1.2, h: r.h + 1.2 }, b)) {
-      applyStatus(m, b.element);
+      damage(s, m, BLOCK.contactDamage, b.element, ev);
       b.contactCd[m.id] = BLOCK.contactCooldown;
     }
   }

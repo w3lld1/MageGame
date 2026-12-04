@@ -63,17 +63,17 @@ export const MAX_MODS = 2;
 export const COST_PER_POINT = { mana: 0.15, cooldown: 0.12 };
 
 export const FORM: Record<Form, { mana: number; cooldown: number }> = {
-  projectile: { mana: 10, cooldown: 0.45 },
+  projectile: { mana: 9, cooldown: 0.38 },
   beam: { mana: 22, cooldown: 1.6 },
-  zone: { mana: 18, cooldown: 2.2 },
+  zone: { mana: 18, cooldown: 2.6 },
   block: { mana: 14, cooldown: 1.2 },
-  shield: { mana: 12, cooldown: 1.8 },
+  shield: { mana: 15, cooldown: 2.4 },
 };
 
-export const PROJECTILE = { speed: 92, damage: 12, radius: 1.2, life: 2.6, bounces: 2, splitAngle: 0.13, splitDamage: 0.65 };
+export const PROJECTILE = { speed: 115, damage: 15, radius: 1.2, life: 2.6, bounces: 3, splitAngle: 0.13, splitDamage: 0.65 };
 export const BEAM = { charge: 0.4, damage: 22, range: 150, halfWidth: 1.3 };
-export const ZONE = { range: 95, arm: 0.5, radius: 12, fuse: 3.0, damage: 18, lingering: 2.0, lingerDps: 6, lingerStatusRepeat: 0.5 };
-export const BLOCK = { range: 70, life: 8, wall: { w: 4, h: 14 * ROW }, platform: { w: 18, h: 3 * ROW }, contactCooldown: 0.5 };
+export const ZONE = { range: 95, arm: 0.6, radius: 10, fuse: 3.0, damage: 15, lingering: 2.0, lingerDps: 4, lingerStatusRepeat: 0.5 };
+export const BLOCK = { range: 70, life: 8, wall: { w: 4, h: 14 * ROW }, platform: { w: 18, h: 3 * ROW }, contactCooldown: 0.5, contactDamage: 7 };
 export const SHIELD = { window: 0.3, radius: 17, reflectSpeedup: 1.2, holdMax: 1.0, holdManaPerSec: 20 };
 
 export const MOD_FX = {
@@ -92,7 +92,7 @@ export const MOD_FX = {
 
 export const ELEMENT_FX = {
   fire: { burnDps: 5, burnTime: 2.0, vsBlock: 3, blockHp: 30 },
-  ice: { slow: 0.55, slowTime: 1.5, vsBlock: 1, blockHp: 70 },
+  ice: { slow: 0.5, slowTime: 2.0, vsBlock: 1, blockHp: 90 },
   lightning: { projectileSpeed: 1.45, beamCharge: 0.75, shockTime: 1.0, shockStamina: 35, vsBlock: 1, blockHp: 35 },
 };
 
