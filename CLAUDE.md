@@ -13,8 +13,8 @@ This file provides guidance to Claude Code when working with code in this reposi
 - **Engine**: Web (browser, desktop only; renderer not chosen yet, see `design/gdd/game-concept.md`)
 - **Language**: TypeScript (client, room server and bots share one rules module)
 - **Version Control**: Git, branches and PRs per `.claude/pipeline/RULES.md`
-- **Build System**: [SPECIFY after choosing engine]
-- **Asset Pipeline**: [SPECIFY after choosing engine]
+- **Build System**: Vite + TypeScript (no game engine; Canvas 2D character grid)
+- **Asset Pipeline**: none: sprites are ASCII text in `src/client/sprites.ts`, sounds are synthesized in code
 
 ## Engine Version Reference
 
@@ -47,15 +47,18 @@ reviewer, which files count as code and how many pre-push steps there are: `.cla
 
 ## Rules
 
-<!-- TODO: this project's own rules: architecture docs to keep current, test layers, migrations, deploy, env vars. -->
-- **Deploy:** <!-- TODO: per merge (then which paths ship to production and which take `no-deploy`) or in releases (then when a release runs, how to start one by hand and the urgent-fix label). -->
+- **Rules module is pure.** `src/rules/` has no DOM and no `Math.random`: the client, the bots and the balance tool run
+  the same deterministic simulation. Every balance number lives in `src/rules/data.ts`.
+- **Graphics are strict ASCII** (no block or Braille characters); UI text may be Russian.
+- **Deploy:** per merge. Every push to `main` runs `.github/workflows/pages.yml` (tests, build, GitHub Pages). There is
+  no server yet; the workflow ignores `no-deploy`, so every merge redeploys.
 
 ## Workflow
 
 - **Pre-push checklist** (RULES.md, Workflow): run ALL of the following locally and confirm they pass:
-  1. <!-- TODO: build -->
-  2. <!-- TODO: unit tests -->
-  3. <!-- TODO: lint -->
+  1. `npm run build`
+  2. `npm test`
+  3. `npm run lint` (type check)
   4. Code review per Lifecycle step 4 (RULES.md; dispatch it yourself, never wait to be asked).
   5. Verify documentation is up-to-date.
   <!-- Keep `prePushSteps` in .claude/pipeline.json and the PR template's list equal to the number of steps. -->
@@ -63,7 +66,12 @@ reviewer, which files count as code and how many pre-push steps there are: `.cla
 ## Commands
 
 ```bash
-# TODO: install, run, test, lint, build, deploy
+npm ci                 # install
+npm run dev            # play locally at http://localhost:5173
+npm test               # rules unit tests (vitest)
+npm run lint           # tsc --noEmit
+npm run build          # dist/ for GitHub Pages
+npm run balance -- 200 30 1   # night balance run: builds, matches per build, seed -> production/balance/
 ```
 
 ## Memory

@@ -10,3 +10,5 @@ project.local.yaml
 .claude/agent-memory/
 .claude/worktrees/
 .scratch/
+production/balance/*.md
+!production/balance/README.md

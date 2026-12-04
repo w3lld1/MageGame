@@ -1,0 +1,434 @@
+// Draws the game state into the character grid: arena, lava, spells, mages, effects and the HUD.
+import { PLATFORMS } from '../rules/arena.ts';
+import { ARENA, BEAM, GRID, MAGE, ROUND, ROW, SHIELD, type Element } from '../rules/data.ts';
+import { mageCenter, type Mage, type State } from '../rules/sim.ts';
+import { spellCost, NAMES } from '../rules/spell.ts';
+import { ELEMENT_COLOR, row, type Fx } from './fx.ts';
+import type { Grid } from './grid.ts';
+import { SPRITE_H, SPRITE_W, mageFrame, mirror, staffChars, type Pose, type Role } from './sprites.ts';
+
+export interface Palette {
+  name: string;
+  roles: Record<Role, string>;
+  ui: string;
+}
+
+const BASE_ROLES = { skin: '#f1c9a5', beard: '#e6e6e6', eye: '#ffffff', boot: '#7a6350', glow: '#9ad1ff', accent: '#ffd166', trim: '#ffd166' };
+export const PALETTES: Palette[] = [
+  { name: 'Изумрудный', ui: '#5fe39a', roles: { ...BASE_ROLES, hat: '#3fbf7f', robe: '#2f9e66', cloak: '#1d6b45' } },
+  { name: 'Багровый', ui: '#ff6b7d', roles: { ...BASE_ROLES, hat: '#e0485a', robe: '#b8384a', cloak: '#7a2030' } },
+];
+
+interface Anim {
+  runPhase: number;
+  lastX: number;
+  blinkT: number;
+  deadT: number;
+}
+
+const BG = '#06070b';
+
+export class Scene {
+  private anims: Anim[] = [0, 1].map(() => ({ runPhase: 0, lastX: 0, blinkT: 2, deadT: 0 }));
+  private t = 0;
+  private stars: { x: number; y: number; ch: string; c: string }[] = [];
+  private ruins: string[] = [];
+
+  private grid: Grid;
+  private fx: Fx;
+
+  constructor(grid: Grid, fx: Fx) {
+    this.grid = grid;
+    this.fx = fx;
+    let seed = 7;
+    const r = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 260; i++) {
+      this.stars.push({ x: Math.floor(r() * GRID.cols), y: Math.floor(r() * 50), ch: r() < 0.8 ? '.' : r() < 0.5 ? '+' : '*', c: r() < 0.5 ? '#1c2233' : '#2a3148' });
+    }
+    // Distant ruined towers, very dim, for depth.
+    const h = Array.from({ length: GRID.cols }, (_, x) => {
+      const tower = Math.abs(((x * 37) % 53) - 26) < 4 ? 18 + ((x * 13) % 9) : 0;
+      return Math.max(tower, Math.round(8 + 4 * Math.sin(x / 9) + 3 * Math.sin(x / 3.7)));
+    });
+    for (let y = 0; y < GRID.rows; y++) {
+      let line = '';
+      for (let x = 0; x < GRID.cols; x++) {
+        const top = GRID.rows - 4 - h[x];
+        line += y < top ? ' ' : y === top ? '_' : (x + y) % 7 === 0 ? '|' : (x * 3 + y) % 11 === 0 ? '#' : (x + 2 * y) % 3 === 0 ? '.' : ' ';
+      }
+      this.ruins.push(line);
+    }
+  }
+
+  /** Draws one frame. `labels` names the two players for the HUD. */
+  draw(s: State, dt: number, labels: [string, string], palettes: [Palette, Palette], showAim: boolean[] = [true, true], paused = false): void {
+    const g = this.grid;
+    this.t += dt;
+    g.clear();
+    this.background(s);
+    this.lingering(s);
+    this.zones(s);
+    this.blocks(s);
+    this.telegraphs(s);
+    for (const gh of this.fx.ghosts) this.mage(s.mages[gh.mage], palettes[gh.mage], gh.t, gh.x, gh.y);
+    for (const m of s.mages) this.mage(m, palettes[m.id], -1);
+    this.shields(s);
+    this.projectiles(s);
+    this.flashes();
+    for (const p of this.fx.particles) {
+      const k = p.life / p.max;
+      const color = p.colors[Math.min(p.colors.length - 1, Math.floor((1 - k) * p.colors.length))];
+      if (p.ch) g.put(p.x, row(p.y), p.ch, color);
+      else g.addLight(p.x, row(p.y), p.heat * k, color);
+    }
+    for (const t of this.fx.texts) g.text(Math.round(t.x - t.text.length / 2), Math.round(row(t.y)), t.text, t.color);
+    s.mages.forEach((m, i) => { if (showAim[i] && m.hp > 0 && s.phase === 'fight') this.crosshair(m, palettes[i]); });
+    this.hud(s, labels, palettes);
+    this.banner(s, labels);
+    if (paused) this.box(['ПАУЗА', 'P — продолжить   Esc — меню']);
+    const sh = this.fx.shake;
+    g.present(BG, sh ? (Math.random() - 0.5) * sh : 0, sh ? (Math.random() - 0.5) * sh * 0.5 : 0);
+  }
+
+  private background(s: State): void {
+    const g = this.grid;
+    for (const st of this.stars) {
+      const tw = (Math.sin(this.t * 1.3 + st.x * 0.7) + 1) / 2;
+      g.put(st.x, st.y, tw > 0.85 && st.ch === '.' ? '+' : st.ch, st.c);
+    }
+    for (let y = 0; y < GRID.rows; y++) {
+      const line = this.ruins[y];
+      for (let x = 0; x < GRID.cols; x++) if (line[x] !== ' ') g.put(x, y, line[x], '#0d1019');
+    }
+    // Platforms: a bright top edge and a rocky body that thins out at the bottom.
+    for (const p of PLATFORMS) {
+      const x0 = Math.round(p.x);
+      const x1 = Math.round(p.x + p.w);
+      const y0 = Math.round(row(p.y));
+      const y1 = Math.round(row(p.y + p.h));
+      const pillar = p.w < 8;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          if (pillar) {
+            const edge = x === x0 || x === x1 - 1;
+            g.put(x, y, edge ? '|' : (y % 3 === 0 ? '=' : '#'), edge ? '#9aa3b5' : '#4a5163');
+          } else if (y === y0) g.put(x, y, x === x0 ? '[' : x === x1 - 1 ? ']' : '=', '#b8c0d0');
+          else g.put(x, y, (x + y) % 4 === 0 ? '#' : (x * 7 + y) % 5 === 0 ? '%' : ':', '#4a5163');
+        }
+      }
+      if (!pillar) {
+        // Hanging rock under the platform.
+        for (let x = x0 + 2; x < x1 - 2; x++) {
+          const depth = Math.round(1.5 + Math.sin(x * 0.9) + Math.cos(x * 0.37) * 1.2);
+          for (let d = 0; d < depth; d++) g.put(x, y1 + d, d === depth - 1 ? (x % 2 ? 'V' : 'v') : '%', d === depth - 1 ? '#2c3140' : '#3a4050');
+        }
+      }
+    }
+    // Lava.
+    const ly = row(s.lavaY);
+    const top = Math.floor(ly);
+    for (let y = top; y < GRID.rows; y++) {
+      const depth = y - ly;
+      for (let x = 0; x < GRID.cols; x++) {
+        const wave = Math.sin(x * 0.21 + this.t * 2.4) + Math.sin(x * 0.07 - this.t * 1.3);
+        if (y === top) {
+          if (wave > 0.6) g.put(x, y, '^', '#ffd66b');
+          else if (wave > -0.4) g.put(x, y, '~', '#ffa53a');
+          else g.put(x, y, '_', '#ff7a1a');
+        } else {
+          const n = Math.sin(x * 0.5 + y * 1.3 + this.t * 3) + wave * 0.5;
+          const c = depth < 2 ? '#ff6a1a' : depth < 5 ? '#d8420f' : '#8a1e0a';
+          g.put(x, y, n > 1 ? '%' : n > 0 ? '#' : n > -1 ? '=' : '~', c);
+          g.setBg(x, y, depth < 3 ? '#2a0c04' : '#1a0602');
+        }
+      }
+    }
+    // Heat glow above the lava.
+    for (let x = 0; x < GRID.cols; x += 1) {
+      if (Math.sin(x * 1.7 + this.t * 5) > 0.7) g.addLight(x, top - 1, 0.25, '#ff7a1a');
+    }
+  }
+
+  private blocks(s: State): void {
+    const g = this.grid;
+    for (const b of s.blocks) {
+      const x0 = Math.round(b.x);
+      const x1 = Math.round(b.x + b.w);
+      const y0 = Math.round(row(b.y));
+      const y1 = Math.max(y0 + 1, Math.round(row(b.y + b.h)));
+      const dmg = 1 - b.hp / b.maxHp;
+      const col = ELEMENT_COLOR[b.element];
+      const fading = b.life < 1.5 && Math.floor(this.t * 8) % 2 === 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const edge = y === y0 || y === y1 - 1 || x === x0 || x === x1 - 1;
+          const crack = ((x * 13 + y * 7) % 10) / 10 < dmg * 0.9;
+          let ch: string;
+          if (b.element === 'ice') ch = crack ? (x % 2 ? '/' : '\\') : edge ? (y === y0 || y === y1 - 1 ? '=' : '[') : '#';
+          else if (b.element === 'fire') ch = crack ? '.' : Math.sin(x * 2 + y + this.t * 12) > 0 ? '^' : '%';
+          else ch = crack ? ' ' : Math.sin(x * 3 - y * 2 + this.t * 20) > 0.3 ? '~' : '#';
+          if (ch === ' ') continue;
+          g.put(x, y, ch, fading ? col[4] : edge ? col[1] : col[2]);
+        }
+      }
+      if (b.element !== 'ice') for (let k = 0; k < 2; k++) g.addLight(x0 + Math.random() * (x1 - x0), y0 - 1, 0.4, col[2]);
+    }
+  }
+
+  private zones(s: State): void {
+    const g = this.grid;
+    for (const z of s.zones) {
+      const armed = z.arm <= 0;
+      const col = ELEMENT_COLOR[z.spell.element];
+      const pulse = armed ? (Math.sin(this.t * 14) + 1) / 2 : 0;
+      const n = 28;
+      const spin = this.t * (armed ? 3 : 1);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + spin;
+        const x = z.x + Math.cos(a) * z.radius;
+        const y = z.y + Math.sin(a) * z.radius;
+        if (!armed && k % 2) continue;
+        g.put(x, row(y), k % 4 === 0 ? '+' : '.', armed ? (pulse > 0.5 ? col[1] : col[2]) : col[3]);
+      }
+      const rune = ['<*>', '{o}', '[#]'][Math.floor(this.t * 6) % 3];
+      g.text(Math.round(z.x) - 1, Math.round(row(z.y)), rune, armed ? col[0] : col[2]);
+      if (z.fuse < 0.8) g.addLight(z.x, row(z.y), 2, col[1]);
+    }
+  }
+
+  private lingering(s: State): void {
+    for (const l of s.lingering) {
+      const col = ELEMENT_COLOR[l.element];
+      for (let x = -l.radius; x <= l.radius; x += 1) {
+        const k = Math.sin((x + this.t * 20) * 0.8);
+        this.grid.addLight(l.x + x, row(l.y + l.radius * 0.4), 0.3 + 0.3 * k, col[2]);
+      }
+    }
+  }
+
+  private telegraphs(s: State): void {
+    const g = this.grid;
+    for (const m of s.mages) {
+      const c = m.casting;
+      if (!c || m.hp <= 0) continue;
+      const spell = m.build.spells[c.slot];
+      if (spell.form !== 'beam') continue;
+      const cc = mageCenter(m);
+      const dir = Math.atan2(c.aimY - cc.y, c.aimX - cc.x);
+      const k = Math.min(1, c.t / Math.max(0.05, c.need));
+      const col = ELEMENT_COLOR[spell.element];
+      for (let d = 6; d < BEAM.range; d += 1) {
+        const x = cc.x + Math.cos(dir) * d;
+        const y = cc.y + Math.sin(dir) * d;
+        if (x < 0 || x > ARENA.w || y < 0 || y > ARENA.h) break;
+        const on = (d + Math.floor(this.t * 30)) % 4 < 1 + k * 3;
+        if (on) g.put(x, row(y), k >= 1 ? '-' : '.', k >= 1 ? col[1] : col[3]);
+      }
+    }
+  }
+
+  private flashes(): void {
+    for (const f of this.fx.flashes) {
+      const col = ELEMENT_COLOR[f.element];
+      const len = Math.hypot(f.x2 - f.x1, f.y2 - f.y1);
+      const dx = (f.x2 - f.x1) / len;
+      const dy = (f.y2 - f.y1) / len;
+      const k = f.t / 0.28;
+      for (let d = 0; d < len; d += 0.7) {
+        const x = f.x1 + dx * d;
+        const y = f.y1 + dy * d;
+        const jag = f.element === 'lightning' ? Math.sin(d * 1.7 + this.t * 60) * 1.5 : 0;
+        this.grid.put(x, row(y + jag), Math.abs(dy) > 0.7 ? '|' : '=', k > 0.5 ? col[0] : col[1]);
+        this.grid.addLight(x, row(y + jag) - 1, 0.8 * k, col[2]);
+        this.grid.addLight(x, row(y + jag) + 1, 0.8 * k, col[2]);
+      }
+    }
+  }
+
+  private shields(s: State): void {
+    for (const m of s.mages) {
+      if (m.shieldT <= 0 || !m.shieldSpell || m.hp <= 0) continue;
+      const c = mageCenter(m);
+      const col = ELEMENT_COLOR[m.shieldSpell.element];
+      for (let k = 0; k < 40; k++) {
+        const a = (k / 40) * Math.PI * 2 + this.t * 4;
+        const x = c.x + Math.cos(a) * SHIELD.radius * 0.8;
+        const y = c.y + Math.sin(a) * SHIELD.radius;
+        this.grid.put(x, row(y), Math.abs(Math.cos(a)) > 0.7 ? (Math.cos(a) > 0 ? ')' : '(') : Math.sin(a) > 0 ? '_' : '-', col[k % 3]);
+      }
+    }
+  }
+
+  private projectiles(s: State): void {
+    for (const p of s.projectiles) {
+      const col = ELEMENT_COLOR[p.spell.element];
+      const ch = p.spell.element === 'fire' ? '@' : p.spell.element === 'ice' ? '*' : '%';
+      this.grid.put(p.x, row(p.y), ch, col[0]);
+      this.grid.addLight(p.x + 1, row(p.y), 0.5, col[1]);
+      this.grid.addLight(p.x - 1, row(p.y), 0.5, col[1]);
+    }
+  }
+
+  private pose(m: Mage, a: Anim): Pose {
+    if (m.hp <= 0) return 'dead';
+    if (m.hurtT > 0.1) return 'hurt';
+    const castingNow = m.casting || m.castFlash < 0.25;
+    if (castingNow) {
+      const c = mageCenter(m);
+      const up = m.aimY < c.y - 25 && Math.abs(m.aimX - c.x) < Math.abs(m.aimY - c.y);
+      return up ? 'castUp' : 'cast';
+    }
+    if (!m.grounded && m.wallDir !== 0) return 'wall';
+    if (m.hovering) return 'hover';
+    if (!m.grounded) return m.vy < 0 ? 'jump' : 'fall';
+    if (Math.abs(m.vx) > 4) return 'run';
+    void a;
+    return 'idle';
+  }
+
+  /** Draws a mage, or a fading dash ghost of it when `ghost` >= 0. */
+  private mage(m: Mage, pal: Palette, ghost: number, gx?: number, gy?: number): void {
+    const g = this.grid;
+    const a = this.anims[m.id];
+    const x = gx ?? m.x;
+    const y = gy ?? m.y;
+    if (ghost < 0) {
+      a.runPhase += Math.abs(m.x - a.lastX) / 2.2;
+      a.lastX = m.x;
+      a.blinkT -= 1 / 60;
+      if (a.blinkT < -0.12) a.blinkT = 2 + Math.random() * 3;
+      a.deadT = m.hp <= 0 ? a.deadT + 1 / 60 : 0;
+    }
+    const pose = ghost >= 0 ? 'run' : this.pose(m, a);
+    const frameNo = pose === 'run' ? a.runPhase : pose === 'dead' ? a.deadT * 10 : this.t * 6;
+    let frame = mageFrame({ pose, frame: frameNo, blink: a.blinkT < 0 });
+    if (m.facing < 0) frame = mirror(frame);
+    const left = Math.round(x - SPRITE_W / 2);
+    const top = Math.round(row(y)) - SPRITE_H;
+    const flashWhite = m.hurtT > 0.15 && Math.floor(this.t * 30) % 2 === 0;
+    const blinkInv = m.invulnT > 0 && ghost < 0;
+    for (let r = 0; r < SPRITE_H; r++) {
+      for (let c = 0; c < SPRITE_W; c++) {
+        const cell = frame[r][c];
+        if (!cell) continue;
+        let color = pal.roles[cell.role];
+        if (ghost >= 0) color = ghost > 0.15 ? pal.roles.cloak : '#1c2a3a';
+        else if (flashWhite) color = '#ffffff';
+        else if (blinkInv) color = pal.roles.glow;
+        else if (m.slowT > 0 && (cell.role === 'robe' || cell.role === 'hat')) color = '#9fdcff';
+        g.put(left + c, top + r, cell.ch, color);
+      }
+    }
+    if (ghost >= 0 || m.hp <= 0) return;
+    // Staff: from the front hand, pointing at the aim while casting, upright otherwise.
+    const c = mageCenter(m);
+    const handX = x + m.facing * 6;
+    const handRow = row(y) - 8;
+    const casting = m.casting || m.castFlash < 0.3;
+    const aimA = Math.atan2(row(m.aimY) - row(c.y), m.aimX - c.x);
+    const angle = casting ? aimA : m.facing > 0 ? -Math.PI / 2 + 0.25 : -Math.PI / 2 - 0.25;
+    const len = 7;
+    let tipX = handX;
+    let tipY = handRow;
+    for (let d = -2; d <= len; d++) {
+      tipX = handX + Math.cos(angle) * d;
+      tipY = handRow + Math.sin(angle) * d;
+      if (d < len) g.put(tipX, tipY, staffChars(angle), '#a07850');
+    }
+    const spell = m.casting ? m.build.spells[m.casting.slot] : null;
+    const orbEl: Element | null = spell ? spell.element : null;
+    const orbCol = orbEl ? ELEMENT_COLOR[orbEl][1] : pal.roles.accent;
+    g.put(tipX, tipY, '@', orbCol);
+    g.addLight(tipX + 1, tipY, 0.35 + (spell ? 0.6 : 0), orbCol);
+    g.addLight(tipX - 1, tipY, 0.35 + (spell ? 0.6 : 0), orbCol);
+    g.addLight(tipX, tipY - 1, 0.25, orbCol);
+  }
+
+  private crosshair(m: Mage, pal: Palette): void {
+    const x = m.aimX;
+    const y = row(m.aimY);
+    this.grid.put(x - 2, y, '-', pal.ui);
+    this.grid.put(x + 2, y, '-', pal.ui);
+    this.grid.put(x, y - 1, '|', pal.ui);
+    this.grid.put(x, y + 1, '|', pal.ui);
+    this.grid.put(x, y, '+', '#ffffff');
+  }
+
+  private bar(x: number, y: number, w: number, v: number, max: number, color: string, label: string, rtl: boolean): void {
+    const filled = Math.round((v / max) * w);
+    let s = '';
+    for (let i = 0; i < w; i++) {
+      const on = rtl ? i >= w - filled : i < filled;
+      s += on ? '|' : '.';
+    }
+    const txt = rtl ? `[${s}] ${label}` : `${label} [${s}]`;
+    const g = this.grid;
+    for (let i = 0; i < txt.length; i++) {
+      const ch = txt[i];
+      const inBar = rtl ? i > 0 && i <= w : i > label.length + 1 && i <= label.length + 1 + w;
+      g.put(x + i, y, ch, inBar ? (ch === '|' ? color : '#2a3040') : '#8890a0');
+    }
+  }
+
+  private hud(s: State, labels: [string, string], pals: [Palette, Palette]): void {
+    const g = this.grid;
+    s.mages.forEach((m, i) => {
+      const rtl = i === 1;
+      const x = rtl ? GRID.cols - 2 - 45 : 2;
+      const pal = pals[i];
+      const name = `${labels[i]} · ${m.build.name}`;
+      g.text(rtl ? GRID.cols - 2 - name.length : 2, 1, name, pal.ui);
+      this.bar(x, 2, 34, m.hp, MAGE.hp, m.hp > 30 ? '#ff5d5d' : '#ff2020', 'ЖИЗНЬ', rtl);
+      this.bar(x, 3, 34, m.mana, MAGE.mana, '#5da9ff', 'МАНА ', rtl);
+      this.bar(x, 4, 34, m.stamina, MAGE.stamina, '#e0e070', 'СИЛЫ ', rtl);
+      const pips = 'o'.repeat(m.dashCharges) + '.'.repeat(Math.max(0, (m.build.movement === 'dash3' ? 3 : 2) - m.dashCharges));
+      const dashTxt = `РЫВОК ${pips}`;
+      g.text(rtl ? GRID.cols - 2 - dashTxt.length : 2, 5, dashTxt, '#c0c8d8');
+      // Spell slots.
+      const keys = i === 0 ? ['ЛКМ', 'ПКМ', 'Q', 'E'] : [',', '.', '/', "'"];
+      m.build.spells.forEach((sp, k) => {
+        const cd = m.cooldowns[k];
+        const cost = spellCost(sp);
+        const ready = cd <= 0 && m.mana >= cost.mana;
+        const short = `${keys[k]}:${NAMES.form[sp.form]}`;
+        const el = ELEMENT_COLOR[sp.element];
+        const tag = cd > 0 ? `${short} ${cd.toFixed(1)}` : short;
+        const sx = rtl ? GRID.cols - 2 - (4 - k) * 18 : 2 + k * 18;
+        g.text(sx, 6, tag.padEnd(17).slice(0, 17), ready ? el[1] : el[4]);
+      });
+    });
+    const left = Math.max(0, ROUND.length - s.time);
+    const clock = `${Math.ceil(left)}`.padStart(2, '0');
+    const score = `${s.wins[0]}  РАУНД ${s.round}  ${s.wins[1]}`;
+    g.text(Math.round(GRID.cols / 2 - score.length / 2), 1, score, '#c0c8d8');
+    g.text(GRID.cols / 2 - 1, 3, clock, s.time > ROUND.lavaStart ? (Math.floor(this.t * 4) % 2 ? '#ff6a1a' : '#ffd66b') : '#ffffff');
+    if (s.time > ROUND.lavaStart - 3 && s.time < ROUND.lavaStart + 2 && s.phase === 'fight') {
+      const warn = '!! ЛАВА ПОДНИМАЕТСЯ !!';
+      g.text(Math.round(GRID.cols / 2 - warn.length / 2), 5, warn, Math.floor(this.t * 6) % 2 ? '#ff6a1a' : '#ffd66b');
+    }
+  }
+
+  private banner(s: State, labels: [string, string]): void {
+    let text = '';
+    let sub = '';
+    if (s.phase === 'intro') { text = `РАУНД ${s.round}`; sub = s.phaseT > ROUND.introTime * 0.6 ? 'БОЙ!' : 'приготовьтесь'; }
+    else if (s.phase === 'outro' || s.phase === 'over') {
+      text = s.roundWinner === null ? 'НИЧЬЯ' : `РАУНД: ${labels[s.roundWinner]}`;
+      if (s.matchWinner !== null) { text = `ПОБЕДА: ${labels[s.matchWinner]}`; sub = s.phase === 'over' ? 'R — реванш   Esc — меню' : ''; }
+    }
+    if (text) this.box([text, sub]);
+  }
+
+  private box([text, sub]: string[]): void {
+    const g = this.grid;
+    const w = Math.max(text.length, sub.length) + 8;
+    const x0 = Math.round(GRID.cols / 2 - w / 2);
+    const y0 = 28;
+    for (let y = 0; y < 5; y++) {
+      const line = y === 0 || y === 4 ? `+${'-'.repeat(w - 2)}+` : `|${' '.repeat(w - 2)}|`;
+      g.textSolid(x0, y0 + y, line, '#c0c8d8', '#0b0d14');
+    }
+    g.textSolid(Math.round(GRID.cols / 2 - text.length / 2), y0 + 1, text, '#ffffff', '#0b0d14');
+    if (sub) g.textSolid(Math.round(GRID.cols / 2 - sub.length / 2), y0 + 3, sub, '#ffd166', '#0b0d14');
+  }
+}
