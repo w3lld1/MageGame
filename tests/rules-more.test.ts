@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/bot/bot.ts';
 import { simulateMatch } from '../src/bot/match.ts';
-import { DT, MAGE, ROUND, ROW, ZONE } from '../src/rules/data.ts';
+import { BLOCK, DT, MAGE, ROUND, ROW, ZONE } from '../src/rules/data.ts';
 import { randomBuild } from '../src/rules/random-build.ts';
 import { NO_INPUT, createGame, step, type Input, type State } from '../src/rules/sim.ts';
 import { PRESETS, decodeBuild, spellCost, validateBuild, type Build, type Spell } from '../src/rules/spell.ts';
@@ -151,9 +151,52 @@ describe('blocks', () => {
     const [a, b] = s.mages;
     s.blocks.push({ id: 1, owner: 0, element: 'fire', x: a.x - 6, y: a.y, w: 12, h: 4, hp: 50, maxHp: 50, life: 5, explode: false, drift: false, contactCd: [0, 0] });
     s.blocks.push({ id: 2, owner: 0, element: 'fire', x: b.x - 6, y: b.y, w: 12, h: 4, hp: 50, maxHp: 50, life: 5, explode: false, drift: false, contactCd: [0, 0] });
-    run(s, 3);
+    let contactHits = 0;
+    const tickCount = (n: number): void => {
+      for (let k = 0; k < n; k++) {
+        contactHits += step(s, idle(s)).filter((e) => e.type === 'hit' && e.mage === 1 && e.damage === BLOCK.contactDamage).length;
+      }
+    };
+    tickCount(3);
     expect(a.burnT).toBe(0);
+    expect(a.hp).toBe(MAGE.hp);
     expect(b.burnT).toBeGreaterThan(0);
+    expect(contactHits).toBe(1);
+    tickCount(Math.floor(BLOCK.contactCooldown / DT) - 5);
+    expect(contactHits).toBe(1);
+    tickCount(10);
+    expect(contactHits).toBe(2);
+  });
+  it('an ice block does no contact damage', () => {
+    const s = fight();
+    face(s, 60);
+    const b = s.mages[1];
+    s.blocks.push({ id: 3, owner: 0, element: 'ice', x: b.x - 6, y: b.y, w: 12, h: 4, hp: 50, maxHp: 50, life: 5, explode: false, drift: false, contactCd: [0, 0] });
+    run(s, 30);
+    expect(b.hp).toBe(MAGE.hp);
+  });
+  it('a block that would trap a mage is not placed and costs nothing', () => {
+    const s = fight(withSpell(PRESETS[0], { form: 'block', element: 'ice', mods: [] }));
+    face(s, 30);
+    const [me, foe] = s.mages;
+    const mana = me.mana;
+    const press = (aimX: number, aimY: number) => {
+      const i = idle(s);
+      i[0] = { ...i[0], aimX, aimY, cast: [true, false, false, false] };
+      return step(s, i);
+    };
+    const ev = press(foe.x, foe.y - MAGE.hitH / 2);
+    expect(ev.some((e) => e.type === 'fizzle')).toBe(true);
+    expect(ev.some((e) => e.type === 'cast')).toBe(false);
+    expect(s.blocks.length).toBe(0);
+    expect(me.cooldowns[0]).toBe(0);
+    expect(me.mana).toBeGreaterThanOrEqual(mana);
+    // Control: the same cast into empty air places a block and costs mana.
+    run(s, 1);
+    const ok = press(me.x, me.y - 50);
+    expect(ok.some((e) => e.type === 'cast')).toBe(true);
+    expect(s.blocks.length).toBe(1);
+    expect(me.mana).toBeLessThan(mana);
   });
 });
 

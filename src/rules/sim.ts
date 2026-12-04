@@ -462,7 +462,7 @@ function updateCasting(s: State, m: Mage, inp: Input, ev: GameEvent[]): void {
     const releasedAfterNeed = !held && c.t >= c.need;
     if (auto || releasedAfterNeed || c.t >= c.max) {
       const power = spell.mods.includes('charge') ? clamp((c.t - c.need) / MOD_FX.chargeMax, 0, 1) : 0;
-      release(s, m, spell, c.aimX, c.aimY, power, ev);
+      if (!release(s, m, spell, c.aimX, c.aimY, power, ev)) refund(m, c.slot, ev);
       m.casting = null;
     }
     return;
@@ -490,7 +490,7 @@ function updateCasting(s: State, m: Mage, inp: Input, ev: GameEvent[]): void {
     } else if (need > 0 || charge) {
       m.casting = { slot, t: 0, need, max: need + (charge ? MOD_FX.chargeMax : 0), aimX, aimY };
     } else {
-      release(s, m, spell, aimX, aimY, 0, ev);
+      if (!release(s, m, spell, aimX, aimY, 0, ev)) refund(m, slot, ev);
     }
     break;
   }
@@ -503,8 +503,16 @@ function castEvent(m: Mage, spell: Spell, ev: GameEvent[]): void {
   ev.push({ type: 'cast', mage: m.id, form: spell.form, element: spell.element, x: c.x, y: c.y });
 }
 
-function release(s: State, m: Mage, spell: Spell, aimX: number, aimY: number, power: number, ev: GameEvent[]): void {
-  castEvent(m, spell, ev);
+/** A cast that placed nothing (every block would trap a mage or leave the arena) costs nothing. */
+function refund(m: Mage, slot: number, ev: GameEvent[]): void {
+  m.mana = Math.min(MAGE.mana, m.mana + spellCost(m.build.spells[slot]).mana);
+  m.cooldowns[slot] = 0;
+  ev.push({ type: 'fizzle', mage: m.id });
+}
+
+/** Fires a spell; returns false when nothing could be placed. */
+function release(s: State, m: Mage, spell: Spell, aimX: number, aimY: number, power: number, ev: GameEvent[]): boolean {
+  if (spell.form !== 'block') castEvent(m, spell, ev);
   const c = mageCenter(m);
   const mult = 1 + MOD_FX.chargePower * power;
   const has = (mod: Spell['mods'][number]): boolean => spell.mods.includes(mod);
@@ -555,6 +563,7 @@ function release(s: State, m: Mage, spell: Spell, aimX: number, aimY: number, po
     const h = vertical ? size.h * grow : size.h;
     const hp = ELEMENT_FX[spell.element].blockHp * (1 + power);
     const centers = has('split') ? (vertical ? [[-6, 0], [6, 0]] : [[0, -8], [0, 8]]) : [[0, 0]];
+    let placed = 0;
     for (const [ox, oy] of centers) {
       const b: Block = {
         id: s.nextId++, owner: m.id, element: spell.element, x: p.x + ox - w / 2, y: p.y + oy - h / 2, w, h,
@@ -564,10 +573,14 @@ function release(s: State, m: Mage, spell: Spell, aimX: number, aimY: number, po
       if (s.mages.some((mg) => mg.hp > 0 && overlaps(mageRect(mg), b))) continue;
       if (b.x < 0 || b.x + b.w > ARENA.w || b.y < 0) continue;
       s.blocks.push(b);
+      placed++;
       const own = s.blocks.filter((x) => x.owner === m.id);
       if (own.length > MAGE.maxBlocks) removeBlock(s, own[0], ev);
     }
+    if (placed) castEvent(m, spell, ev);
+    return placed > 0;
   }
+  return true;
 }
 
 function clampRange(c: { x: number; y: number }, x: number, y: number, range: number): { x: number; y: number } {
@@ -800,7 +813,7 @@ function updateBlocks(s: State, ev: GameEvent[]): void {
     if (m.hp <= 0 || b.contactCd[m.id] > 0) continue;
     const r = mageRect(m);
     if (overlaps({ x: r.x - 0.6, y: r.y - 0.6, w: r.w + 1.2, h: r.h + 1.2 }, b)) {
-      applyStatus(m, b.element);
+      damage(s, m, BLOCK.contactDamage, b.element, ev);
       b.contactCd[m.id] = BLOCK.contactCooldown;
     }
   }
