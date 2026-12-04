@@ -1,0 +1,12 @@
+node_modules/
+dist/
+screenshots/
+*.review.html
+graphify-out/
+.impeccable/
+production/session-state/
+production/session-logs/
+project.local.yaml
+.claude/agent-memory/
+.claude/worktrees/
+.scratch/

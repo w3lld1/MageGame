@@ -1,0 +1,27 @@
+{
+  "$comment": "Read by scripts/ci/skill-gate.mjs (codeFile) and scripts/ci/pr-process-check.mjs (test, prePushSteps, reviewers); .claude/pipeline/RULES.md, Lifecycle step 4. stacks: which kit groups install.mjs adds to core (node-ts, react, prisma-postgres, redis, docker, video, swift-ios, gamedev).",
+  "stacks": [
+    "node-ts",
+    "gamedev"
+  ],
+  "codeFile": "^(src|app|lib|scripts|tests|packages|client|server|shared|tools)/(.+/)?[^/]+\\.([mc]?[jt]sx?|py|go|rs|sql|sh)$",
+  "test": "(^|/)__tests__/|\\.(test|spec)\\.[cm]?[jt]sx?$|(^|/)test_[^/]+\\.py$",
+  "prePushSteps": 5,
+  "reviewers": [
+    {
+      "name": "lead-programmer",
+      "about": "Game code: combat rules, physics, spell system, rendering.",
+      "paths": "^(src|packages|client|server|shared)/"
+    },
+    {
+      "name": "network-programmer",
+      "about": "Room server, snapshots, client prediction, reconciliation.",
+      "paths": "^(server|packages/(server|net)[^/]*)/|(^|/)net/"
+    },
+    {
+      "name": "security-reviewer",
+      "about": "Room links, anything that takes input from players over the network.",
+      "paths": "^(server|packages/server[^/]*)/"
+    }
+  ]
+}
