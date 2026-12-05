@@ -7,9 +7,12 @@ import { NO_INPUT, step, type GameEvent, type Input, type State } from '../rules
 import { ARENA } from '../rules/data.ts';
 import { validateBuild, type Build } from '../rules/spell.ts';
 
+/** Raised whenever the messages change, so peers on different builds refuse each other with a clear message. */
+export const PROTOCOL = 2;
+
 export type NetMessage =
-  | { t: 'hello'; build: Build }
-  | { t: 'start'; builds: [Build, Build] }
+  | { t: 'hello'; build: Build; v: number }
+  | { t: 'start'; builds: [Build, Build]; v: number }
   /** `seq` numbers the guest's inputs; the host echoes the last one it applied as `ack` for the guest's prediction. */
   | { t: 'in'; input: Input; seq: number }
   | { t: 'snap'; state: State; events: GameEvent[]; ack: number };
@@ -150,7 +153,7 @@ export function unconfirmed(unacked: Queued[], ack: number): Queued[] {
 /** Guest prediction: the host's snapshot plus the guest's inputs it has not applied yet, run through the same rules
  * (the host's mage is assumed idle). The guest draws only its own mage from it, so the mage answers the keys at once
  * instead of a round trip later. The snapshot is not changed. */
-export function predict(auth: State, unacked: { input: Input }[]): State {
+export function predict(auth: State, unacked: Queued[]): State {
   const p = structuredClone(auth);
   const hostIdle: Input = { ...NO_INPUT, cast: [false, false, false, false] };
   for (const u of unacked) step(p, [hostIdle, u.input]);

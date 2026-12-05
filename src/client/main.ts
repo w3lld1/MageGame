@@ -9,7 +9,8 @@ import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
-import { cleanBuild, cleanInput, cleanSeq, hostRoom, isSnapshot, joinRoom, newRoomCode, predict, takeInput, unconfirmed, type Link, type Queued } from './net.ts';
+import { PROTOCOL, cleanBuild, cleanInput, cleanSeq, hostRoom, isSnapshot, joinRoom, newRoomCode, takeInput, type Link, type Queued } from './net.ts';
+import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
 import { PALETTES, Scene } from './scene.ts';
 import { TITLE } from './sprites.ts';
 
@@ -24,20 +25,12 @@ interface Net {
   remoteAt: number;
   ack: number;
   pending: GameEvent[];
-  /** Guest: the last input number sent, inputs the host has not stepped yet, and the state predicted from them. */
-  seq: number;
-  unacked: Queued[];
-  predicted: State | null;
-  /** Guest: the own mage's predicted spot before the last local step, and the drawn correction that fades out. */
-  ownPrev: { x: number; y: number } | null;
-  offset: { x: number; y: number };
+  /** Guest: the prediction of the own mage. */
+  pred: Prediction;
 }
 
-/** Over this many unconfirmed inputs (one second) the guest stops predicting and draws the host's view until the
- * next snapshot. */
-const MAX_UNACKED = 60;
-/** How fast a prediction correction fades on screen, per second. */
-const CORRECTION_FADE = 12;
+/** A fresh online state; also what a rematch resets to (the link and role stay). */
+const newNet = (role: Net['role'], link: Link): Net => ({ role, link, queue: [], remote: idle(), remoteAt: 0, ack: 0, pending: [], pred: newPrediction() });
 
 /** After this long without the guest's input the host treats the guest as idle (no stuck running or casting). */
 const REMOTE_STALE_MS = 200;
@@ -99,7 +92,8 @@ const savePrefs = (): void => {
 
 function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null): void {
   if (battle?.net && battle.net !== net) battle.net.link.close();
-  if (net) Object.assign(net, { queue: [], remote: idle(), ack: 0, pending: [], unacked: [], predicted: null, ownPrev: null, offset: { x: 0, y: 0 } });
+  // Keep the guest's input numbers growing across a rematch: the host drops numbers it has already seen.
+  if (net) Object.assign(net, { ...newNet(net.role, net.link), pred: { ...newPrediction(), seq: net.pred.seq } });
   const fx = new Fx();
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
@@ -215,36 +209,21 @@ function remoteInput(net: Net): Input {
   return input;
 }
 
-/** The guest's own mage as drawn: movement from the prediction, smoothed between local steps and after corrections;
- * health, mana and statuses from the host, which alone decides hits. */
-function ownMage(net: Net, auth: Mage | undefined, t: number): Mage | undefined {
-  const p = net.predicted?.mages[1];
-  if (!p || !auth) return undefined;
-  // A jump of a whole step's worth or more (respawn) is drawn at once, not slid.
-  const from = net.ownPrev && Math.abs(net.ownPrev.x - p.x) < 10 && Math.abs(net.ownPrev.y - p.y) < 10 ? net.ownPrev : p;
-  const k = Math.min(1, Math.max(0, t));
-  return {
-    ...p,
-    x: from.x + (p.x - from.x) * k + net.offset.x,
-    y: from.y + (p.y - from.y) * k + net.offset.y,
-    hp: auth.hp, mana: auth.mana, cooldowns: auth.cooldowns, hurtT: auth.hurtT, burnT: auth.burnT, slowT: auth.slowT, shockT: auth.shockT,
-  };
-}
-
 /** Wires a link into a battle: the host steps the rules, the guest mirrors snapshots. Peer messages are untrusted. */
 function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
-  const net: Net = { role, link, queue: [], remote: idle(), remoteAt: 0, ack: 0, pending: [], seq: 0, unacked: [], predicted: null, ownPrev: null, offset: { x: 0, y: 0 } };
+  const net = newNet(role, link);
   let lastQueued = 0;
-  let predictWarned = false;
   let started = false;
   link.onMessage((raw) => {
     const m = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-    if (role === 'host' && m.t === 'hello' && !started) {
+    if (role === 'host' && m.t === 'hello' && !started && m.v !== PROTOCOL) {
+      showMessage('Версии игры не совпадают', 'Пусть соперник обновит страницу с игрой и откроет ссылку снова.');
+    } else if (role === 'host' && m.t === 'hello' && !started) {
       const theirs = cleanBuild(m.build);
       if (!theirs) { showMessage('Билд соперника не подходит', 'Он нарушает правила конструктора.'); return; }
       started = true;
       const builds: [Build, Build] = [myBuild, theirs];
-      link.send({ t: 'start', builds });
+      link.send({ t: 'start', builds, v: PROTOCOL });
       startBattle('online', builds, net);
     } else if (role === 'host' && m.t === 'in' && started) {
       const seq = cleanSeq(m.seq);
@@ -253,6 +232,8 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       lastQueued = seq;
       net.queue.push({ seq, input: cleanInput(m.input) });
       net.remoteAt = performance.now();
+    } else if (role === 'guest' && m.t === 'start' && m.v !== PROTOCOL) {
+      showMessage('Версии игры не совпадают', 'Обнови страницу с игрой и открой ссылку снова.');
     } else if (role === 'guest' && m.t === 'start') {
       const builds = Array.isArray(m.builds) && m.builds.length === 2 ? m.builds.map(cleanBuild) : [];
       if (builds.length !== 2 || !builds[0] || !builds[1]) { showMessage('Хозяин прислал неверные билды', 'Обнови страницу и попробуй ещё раз.'); return; }
@@ -263,28 +244,13 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       battle.prev = battle.shown ?? battle.state;
       battle.state = m.state;
       battle.snapAt = performance.now();
-      net.unacked = unconfirmed(net.unacked, cleanSeq(m.ack));
-      const before = battle.shown?.mages[1];
-      try {
-        net.predicted = predict(m.state, net.unacked);
-      } catch (e) {
-        // A snapshot the rules cannot step: draw the host's view until the next one.
-        if (!predictWarned) console.warn('Glyph: cannot predict from the snapshot', e);
-        predictWarned = true;
-        net.predicted = null;
-      }
-      const after = net.predicted?.mages[1];
-      // Keep the own mage where it is on screen and let the correction fade, unless it moved far (respawn).
-      const dx = before && after ? before.x - after.x : 0;
-      const dy = before && after ? before.y - after.y : 0;
-      net.offset = Math.abs(dx) < 30 && Math.abs(dy) < 30 ? { x: dx, y: dy } : { x: 0, y: 0 };
-      net.ownPrev = null;
+      snapshot(net.pred, m.state, cleanSeq(m.ack), battle.shown?.mages[1]);
       battle.fx.consume(m.events, m.state);
       sound.play(m.events);
     }
   });
   link.onClose(() => showMessage('Соединение потеряно', started ? 'Соперник отключился или сеть пропала.' : 'Соперник ушёл до начала боя.'));
-  if (role === 'guest') link.send({ t: 'hello', build: myBuild });
+  if (role === 'guest') link.send({ t: 'hello', build: myBuild, v: PROTOCOL });
 }
 
 function showMessage(title: string, text: string): void {
@@ -348,7 +314,7 @@ function showAfterMatch(b: Battle): void {
 
 function rematch(b: Battle): void {
   if (b.net?.role === 'guest') return;
-  if (b.net) b.net.link.send({ t: 'start', builds: b.builds });
+  if (b.net) b.net.link.send({ t: 'start', builds: b.builds, v: PROTOCOL });
   startBattle(b.mode, b.builds, b.net);
 }
 
@@ -392,13 +358,8 @@ function tick(now: number): void {
       while (acc >= DT) {
         acc -= DT;
         const input = keys.player1(cell.cellW, cell.cellH);
-        const seq = ++b.net.seq;
+        const seq = localInput(b.net.pred, input, idle());
         b.net.link.send({ t: 'in', input, seq });
-        b.net.unacked.push({ seq, input });
-        if (b.net.unacked.length > MAX_UNACKED) { b.net.unacked = []; b.net.predicted = null; }
-        const own = b.net.predicted?.mages[1];
-        b.net.ownPrev = own ? { x: own.x, y: own.y } : null;
-        if (b.net.predicted) step(b.net.predicted, [idle(), input]);
       }
     } else if (!b.paused) {
       acc += dt;
@@ -419,11 +380,8 @@ function tick(now: number): void {
     const t = b.paused ? 1 : b.net?.role === 'guest' ? (performance.now() - b.snapAt) / (2 * DT * 1000) : acc / DT;
     const blended = blend(b.prev, b.state, t);
     // The guest's own mage comes from its prediction; the host's mage and the spells from the snapshots.
-    if (b.net?.role === 'guest') {
-      const fade = Math.exp(-CORRECTION_FADE * dt);
-      b.net.offset = { x: b.net.offset.x * fade, y: b.net.offset.y * fade };
-    }
-    const own = b.net?.role === 'guest' ? ownMage(b.net, blended.mages[1], acc / DT) : undefined;
+    if (b.net?.role === 'guest') fade(b.net.pred, dt);
+    const own = b.net?.role === 'guest' ? ownMage(b.net.pred, blended.mages[1], acc / DT) : undefined;
     const shown = own && blended.mages[1] ? { ...blended, mages: [blended.mages[0], own] } : blended;
     b.shown = shown;
     if (!b.paused) {
@@ -438,7 +396,7 @@ function tick(now: number): void {
 }
 
 // The online end-to-end test reads the battle state through this hook; only its build (local broker) has it.
-if (import.meta.env.VITE_PEER_HOST) Object.assign(window, { __glyph: () => battle && { mode: battle.mode, state: battle.state, predicted: battle.net?.predicted ?? null } });
+if (import.meta.env.VITE_PEER_HOST) Object.assign(window, { __glyph: () => battle && { mode: battle.mode, state: battle.state, predicted: battle.net?.pred.state ?? null } });
 
 const room = new URLSearchParams(location.search).get('room');
 if (room && /^[a-z0-9]{4,12}$/.test(room)) joinFromUrl(room);

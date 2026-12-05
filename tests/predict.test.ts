@@ -16,7 +16,7 @@ describe('guest prediction', () => {
   it('moves the own mage by the inputs the host has not applied yet, without touching the snapshot', () => {
     const auth = fight();
     const x0 = auth.mages[1].x;
-    const left = Array.from({ length: 20 }, () => ({ input: { ...still(), mx: -1 } }));
+    const left = Array.from({ length: 20 }, (_, i) => ({ seq: i + 1, input: { ...still(), mx: -1 } }));
     const p = predict(auth, left);
     expect(p.mages[1].x).toBeLessThan(x0 - 3);
     expect(auth.mages[1].x).toBe(x0);
@@ -25,7 +25,7 @@ describe('guest prediction', () => {
   it('matches the host exactly when the host saw the same inputs', () => {
     const auth = fight();
     const host = structuredClone(auth);
-    const inputs = Array.from({ length: 30 }, (_, i) => ({ input: { ...still(), mx: i < 15 ? 1 : -1, jump: i === 3 } }));
+    const inputs = Array.from({ length: 30 }, (_, i) => ({ seq: i + 1, input: { ...still(), mx: i < 15 ? 1 : -1, jump: i === 3 } }));
     for (const u of inputs) step(host, [still(), u.input]);
     const p = predict(auth, inputs);
     expect(p.mages[1].x).toBeCloseTo(host.mages[1].x, 9);
