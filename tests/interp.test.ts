@@ -16,6 +16,15 @@ describe('smooth drawing between states', () => {
     expect(m.x).toBeCloseTo(a.mages[0].x + 2.5, 5);
     expect(b.mages[0].x).toBe(a.mages[0].x + 10);
   });
+  it('slides an existing projectile on both axes and clamps t below 0', () => {
+    const { a, b } = pair();
+    const bolt = { id: 5, owner: 0, spell: PRESETS[0].spells[0], x: 40, y: 40, vx: 1, vy: 0, damage: 1, bounces: 0, bounced: 0, life: 1, age: 0, homing: false, explode: false };
+    a.projectiles.push(bolt);
+    b.projectiles.push({ ...bolt, x: 48, y: 44 });
+    const p = blend(a, b, 0.5).projectiles[0];
+    expect([p.x, p.y]).toEqual([44, 42]);
+    expect(blend(a, b, -1).projectiles[0].x).toBe(40);
+  });
   it('does not slide a mage across the arena on a respawn', () => {
     const { a, b } = pair();
     b.mages[0].x = a.mages[0].x + 100;

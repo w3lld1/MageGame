@@ -12,7 +12,7 @@ const run = (s: State, ticks: number, f: (s: State) => [Input, Input] = idle): G
   return all;
 };
 const build = (spell: Spell, movement: Build['movement'] = PRESETS[0].movement): Build => ({ ...PRESETS[0], movement, spells: [spell, ...PRESETS[0].spells.slice(1)] });
-const hold = (s: State, aim?: { aimX: number; aimY: number }) => (st: State): [Input, Input] => {
+const hold = (aim?: { aimX: number; aimY: number }) => (st: State): [Input, Input] => {
   const i = idle(st);
   i[0] = { ...i[0], ...(aim ?? {}), cast: [true, false, false, false] };
   return i;
@@ -28,7 +28,7 @@ function duel(spell: Spell, gap = 60, movement?: Build['movement']): State {
 }
 const bolt = (element: Spell['element'], ...mods: Spell['mods']): Spell => ({ form: 'projectile', element, mods });
 /** Presses slot 1 for one tick and returns that tick's events. */
-const tap = (s: State, aim?: { aimX: number; aimY: number }): GameEvent[] => run(s, 1, hold(s, aim));
+const tap = (s: State, aim?: { aimX: number; aimY: number }): GameEvent[] => run(s, 1, hold(aim));
 
 describe('projectile modifiers', () => {
   it('fast makes the bolt quicker than a plain one', () => {
@@ -42,7 +42,7 @@ describe('projectile modifiers', () => {
     const s = duel(bolt('fire', 'split'));
     tap(s);
     expect(s.projectiles).toHaveLength(2);
-    expect(s.projectiles[0].damage).toBeCloseTo(PROJECTILE.damage * PROJECTILE.splitDamage, 5);
+    for (const p of s.projectiles) expect(p.damage).toBeCloseTo(PROJECTILE.damage * PROJECTILE.splitDamage, 5);
     const [a, b] = s.projectiles;
     expect(Math.sign(a.vy - b.vy)).not.toBe(0);
   });
@@ -64,6 +64,7 @@ describe('projectile modifiers', () => {
     tap(s, { aimX: me.x + 50, aimY: me.y - 60 });
     const vy0 = s.projectiles[0].vy;
     run(s, 20);
+    expect(s.projectiles).toHaveLength(1);
     expect(s.projectiles[0].vy).toBeGreaterThan(vy0);
   });
   it('explode adds an area burst where the bolt lands', () => {
@@ -74,8 +75,9 @@ describe('projectile modifiers', () => {
   });
   it('charge: holding longer hits harder than a quick release', () => {
     const hit = (holdTicks: number): number => {
-      const s = duel(bolt('fire', 'charge'), 40);
-      run(s, holdTicks, hold(s));
+      // Ice: no burn damage over time to blur the hit itself.
+      const s = duel(bolt('ice', 'charge'), 40);
+      run(s, holdTicks, hold());
       const hp = s.mages[1].hp;
       run(s, 120);
       return hp - s.mages[1].hp;
@@ -94,17 +96,27 @@ describe('element blocks', () => {
     s.blocks.push({ id: 9, owner: 0, element: 'lightning', x: b.x - 6, y: b.y, w: 12, h: 4, hp: 35, maxHp: 35, life: 5, explode: false, drift: false, contactCd: [0, 0] });
     const stamina = b.stamina;
     const ev = run(s, 3);
-    expect(ev.some((e) => e.type === 'hit' && e.mage === 1 && e.damage === BLOCK.contactDamage)).toBe(true);
+    expect(ev.filter((e) => e.type === 'hit' && e.mage === 1 && e.damage === BLOCK.contactDamage)).toHaveLength(1);
     expect(b.shockT).toBeGreaterThan(0);
     // Stamina refills a little each tick, so allow a few ticks of regeneration.
     expect(b.stamina).toBeLessThan(stamina - ELEMENT_FX.lightning.shockStamina / 2);
+  });
+  it('a lightning block hits once per contact cooldown and never its owner', () => {
+    const s = duel(bolt('fire'));
+    const [a, b] = s.mages;
+    const at = (m: typeof a, id: number) => ({ id, owner: 0, element: 'lightning' as const, x: m.x - 6, y: m.y, w: 12, h: 4, hp: 35, maxHp: 35, life: 5, explode: false, drift: false, contactCd: [0, 0] as [number, number] });
+    s.blocks.push(at(a, 10), at(b, 11));
+    const ev = run(s, Math.floor(BLOCK.contactCooldown / DT) - 5);
+    expect(ev.filter((e) => e.type === 'hit' && e.mage === 1)).toHaveLength(1);
+    expect(ev.some((e) => e.type === 'hit' && e.mage === 0)).toBe(false);
+    expect(a.shockT).toBe(0);
   });
   it('a held charged block that cannot be placed gives its mana and cooldown back', () => {
     const s = duel({ form: 'block', element: 'ice', mods: ['charge'] }, 30);
     const [me, foe] = s.mages;
     const mana = me.mana;
     // Hold the cast on the enemy (a block there would trap it), then release.
-    run(s, 20, hold(s, center(s, 1)));
+    run(s, 20, hold(center(s, 1)));
     const ev = run(s, 2);
     expect(ev.some((e) => e.type === 'fizzle')).toBe(true);
     expect(s.blocks.length).toBe(0);

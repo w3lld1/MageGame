@@ -2,7 +2,8 @@
 // refreshes at 60 to 240 Hz. Drawing a blend of the last two states removes the stutter at the cost of one step of delay.
 import type { State } from '../rules/sim.ts';
 
-/** A jump longer than this (respawn, new round) is drawn at once instead of sliding across the arena. */
+/** A jump longer than this (respawn, new round) is drawn at once instead of sliding across the arena. A dash (16 wu)
+ * covers less than this in one snapshot, so it still slides. Client-only drawing number, not balance. */
 const TELEPORT = 30;
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
