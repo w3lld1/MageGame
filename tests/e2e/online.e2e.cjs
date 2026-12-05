@@ -1,5 +1,6 @@
 // End-to-end check of the online duel: a local PeerJS broker, a build that points at it, two browser pages.
-// Run: npm run e2e (needs Playwright with Chromium installed). Not in CI yet: it needs a browser on the runner.
+// Run: npm run e2e (Playwright is a dev dependency; the first time run `npx playwright install chromium`). CI runs it
+// when a PR touches the online code (.github/workflows/ci.yml).
 const { execSync, spawn } = require('node:child_process');
 const { PeerServer } = require('peer');
 const { chromium } = require('playwright');

@@ -6,9 +6,11 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -17,3 +19,18 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # The online e2e needs a browser (about a minute of setup), so it runs only when the PR touches the online code.
+      - name: Does the PR touch the online duel?
+        id: online
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          files=$(git diff --name-only "origin/$BASE...HEAD")
+          if grep -qE '^(src/rules/|src/client/(net|main|prediction|interp|input)\.ts|tests/e2e/|index\.html|vite\.config|package(-lock)?\.json$|\.github/workflows/ci\.yml)' <<< "$files"; then
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Online duel end to end
+        if: steps.online.outputs.e2e == 'true'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e
