@@ -6,6 +6,7 @@ import { PRESETS, type Build } from '../rules/spell.ts';
 import { Sound } from './audio.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
+import { blend, positions } from './interp.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
 import { cleanBuild, cleanInput, hostRoom, isSnapshot, joinRoom, newRoomCode, type Link } from './net.ts';
@@ -55,6 +56,11 @@ interface Battle {
   scene: Scene;
   paused: boolean;
   net: Net | null;
+  /** The state one rules step (guest: one snapshot) before `state`, for smooth drawing. */
+  prev: State | null;
+  snapAt: number;
+  /** What the last frame drew. */
+  shown: State | null;
 }
 
 let battle: Battle | null = null;
@@ -94,6 +100,9 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null)
     scene: new Scene(grid, fx),
     paused: false,
     net,
+    prev: null,
+    snapAt: 0,
+    shown: null,
   };
   battle.scene.p2Keyboard = mode === 'hotseat';
   keys.clearPressed();
@@ -215,7 +224,10 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       started = true;
       startBattle('online', [builds[0], builds[1]], net);
     } else if (role === 'guest' && started && battle?.net === net && isSnapshot(m)) {
+      // Blend on from what is on screen now, so an early snapshot does not make the mages jump back.
+      battle.prev = battle.shown ?? battle.state;
       battle.state = m.state;
+      battle.snapAt = performance.now();
       battle.fx.consume(m.events, m.state);
       sound.play(m.events);
     }
@@ -327,12 +339,11 @@ function tick(now: number): void {
     if (b.net?.role === 'guest') {
       acc += dt;
       while (acc >= DT) { acc -= DT; b.net.link.send({ t: 'in', input: keys.player1(cell.cellW, cell.cellH) }); }
-      b.fx.emit(b.state, dt);
-      b.fx.update(dt);
     } else if (!b.paused) {
       acc += dt;
       while (acc >= DT) {
         acc -= DT;
+        b.prev = positions(b.state);
         const ev = step(b.state, inputs(b));
         b.fx.consume(ev, b.state);
         if (b.mode !== 'demo') sound.play(ev);
@@ -342,12 +353,19 @@ function tick(now: number): void {
           if (b.state.tick % 2 === 0) { b.net.link.send({ t: 'snap', state: b.state, events: b.net.pending }); b.net.pending = []; }
         }
       }
-      b.fx.emit(b.state, dt);
+    }
+    // Guest: snapshots come every 2 steps; host and local: blend inside the current step.
+    const t = b.paused ? 1 : b.net?.role === 'guest' ? (performance.now() - b.snapAt) / (2 * DT * 1000) : acc / DT;
+    const shown = blend(b.prev, b.state, t);
+    b.shown = shown;
+    if (!b.paused) {
+      // Trails and sparks follow the drawn mages, not the rules state one step ahead of them.
+      b.fx.emit(shown, dt);
       b.fx.update(dt);
     }
     const pals: [typeof PALETTES[0], typeof PALETTES[1]] = [PALETTES[0], PALETTES[1]];
     const aim = b.net ? [b.net.role === 'host', b.net.role === 'guest'] : [b.mode !== 'demo', false];
-    battle?.scene.draw(b.state, b.paused ? 0 : dt, b.labels, pals, aim, b.paused);
+    battle?.scene.draw(shown, b.paused ? 0 : dt, b.labels, pals, aim, b.paused);
   }
 }
 
