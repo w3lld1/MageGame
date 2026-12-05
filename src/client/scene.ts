@@ -24,12 +24,42 @@ interface Anim {
   lastX: number;
   blinkT: number;
   deadT: number;
+  /** Time left of the landing squash, and whether the mage was in the air last frame. */
+  landT: number;
+  wasAir: boolean;
+}
+
+/** Which pose a mage is drawn in. `landT` is the time left of the landing squash. */
+export function poseOf(m: Mage, landT: number): Pose {
+  if (m.hp <= 0) return 'dead';
+  if (m.hurtT > 0.1) return 'hurt';
+  const castingNow = m.casting || m.castFlash < 0.25;
+  if (castingNow) {
+    const c = mageCenter(m);
+    const up = m.aimY < c.y - 25 && Math.abs(m.aimX - c.x) < Math.abs(m.aimY - c.y);
+    return up ? 'castUp' : 'cast';
+  }
+  // Only a dash makes a mage invulnerable (rules, dash()); another source would need its own pose.
+  if (m.invulnT > 0) return 'dash';
+  if (!m.grounded && m.wallDir !== 0) return 'wall';
+  if (m.hovering) return 'hover';
+  if (!m.grounded) return m.vy < 0 ? 'jump' : 'fall';
+  if (Math.abs(m.vx) > 4) return 'run';
+  if (landT > 0) return 'land';
+  return 'idle';
+}
+
+
+/** Starts the landing squash when a living mage touches down; a respawn or a fall after death does not count. */
+export function stepLanding(a: Pick<Anim, 'landT' | 'wasAir'>, m: Mage, dt: number): void {
+  a.landT = m.grounded && a.wasAir ? 0.12 : Math.max(0, a.landT - dt);
+  a.wasAir = !m.grounded && m.hp > 0;
 }
 
 const BG = '#06070b';
 
 export class Scene {
-  private anims: Anim[] = [0, 1].map(() => ({ runPhase: 0, lastX: 0, blinkT: 2, deadT: 0 }));
+  private anims: Anim[] = [0, 1].map(() => ({ runPhase: 0, lastX: 0, blinkT: 2, deadT: 0, landT: 0, wasAir: false }));
   private t = 0;
   private dt = 0;
   /** True when player 2 plays on the same keyboard (hotseat): the HUD then shows its keys. */
@@ -273,23 +303,6 @@ export class Scene {
     }
   }
 
-  private pose(m: Mage, a: Anim): Pose {
-    if (m.hp <= 0) return 'dead';
-    if (m.hurtT > 0.1) return 'hurt';
-    const castingNow = m.casting || m.castFlash < 0.25;
-    if (castingNow) {
-      const c = mageCenter(m);
-      const up = m.aimY < c.y - 25 && Math.abs(m.aimX - c.x) < Math.abs(m.aimY - c.y);
-      return up ? 'castUp' : 'cast';
-    }
-    if (!m.grounded && m.wallDir !== 0) return 'wall';
-    if (m.hovering) return 'hover';
-    if (!m.grounded) return m.vy < 0 ? 'jump' : 'fall';
-    if (Math.abs(m.vx) > 4) return 'run';
-    void a;
-    return 'idle';
-  }
-
   /** Draws a mage, or a fading dash ghost of it when `ghost` >= 0. */
   private mage(m: Mage, pal: Palette, ghost: number, gx?: number, gy?: number): void {
     const g = this.grid;
@@ -302,8 +315,9 @@ export class Scene {
       a.blinkT -= this.dt;
       if (a.blinkT < -0.12) a.blinkT = 2 + Math.random() * 3;
       a.deadT = m.hp <= 0 ? a.deadT + this.dt : 0;
+      stepLanding(a, m, this.dt);
     }
-    const pose = ghost >= 0 ? 'run' : this.pose(m, a);
+    const pose = ghost >= 0 ? 'run' : poseOf(m, a.landT);
     const frameNo = pose === 'run' ? a.runPhase : pose === 'dead' ? a.deadT * 10 : this.t * 6;
     let frame = mageFrame({ pose, frame: frameNo, blink: a.blinkT < 0 });
     if (m.facing < 0) frame = mirror(frame);
@@ -326,7 +340,8 @@ export class Scene {
     if (ghost >= 0 || m.hp <= 0) return;
     // Staff: from the front hand, pointing at the aim while casting, upright otherwise.
     const c = mageCenter(m);
-    const handX = x + m.facing * 6;
+    // The staff kicks back a cell for a moment right after a cast.
+    const handX = x + m.facing * (m.castFlash < 0.08 ? 5 : 6);
     const handRow = row(y) - 8;
     const casting = m.casting || m.castFlash < 0.3;
     const aimA = Math.atan2(row(m.aimY) - row(c.y), m.aimX - c.x);

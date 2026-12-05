@@ -7,16 +7,24 @@ const { chromium } = require('playwright');
 (async () => {
   const broker = PeerServer({ port: 9000, host: '127.0.0.1', path: '/' });
   execSync('npx vite build --outDir .e2e-dist --emptyOutDir', { env: { ...process.env, VITE_PEER_HOST: '127.0.0.1:9000' }, stdio: 'ignore' });
-  const preview = spawn('npx', ['vite', 'preview', '--outDir', '.e2e-dist', '--port', '4174', '--strictPort'], { stdio: 'ignore' });
-  // Wait until the preview server answers instead of a fixed sleep.
-  for (let i = 0; ; i++) {
-    try { if ((await fetch('http://localhost:4174/')).ok) break; } catch { /* not up yet */ }
-    if (i > 50) throw new Error('preview server did not start');
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  const browser = await chromium.launch();
+  // Its own process group, so the whole group (npx and the vite child) can be stopped on every way out.
+  const preview = spawn('npx', ['vite', 'preview', '--outDir', '.e2e-dist', '--port', '4174', '--strictPort'], { stdio: 'ignore', detached: true });
+  preview.on('error', (e) => console.error('cannot start the preview server', e));
+  const stopPreview = () => {
+    try { process.kill(-preview.pid); } catch (e) { if (e.code !== 'ESRCH') console.error('cannot stop the preview server', e); }
+  };
+  process.on('exit', stopPreview);
+  process.on('SIGINT', () => process.exit(130));
+  let browser = null;
   let failed = '';
   try {
+    // Wait until the preview server answers instead of a fixed sleep.
+    for (let i = 0; ; i++) {
+      try { if ((await fetch('http://localhost:4174/')).ok) break; } catch { /* not up yet */ }
+      if (i > 50) throw new Error('preview server did not start');
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    browser = await chromium.launch();
     const host = await browser.newPage();
     const errors = [];
     const watch = (page, who) => {
@@ -50,11 +58,11 @@ const { chromium } = require('playwright');
   } catch (e) {
     failed = String(e);
   } finally {
-    await browser.close();
-    preview.kill();
+    stopPreview();
     broker.close?.();
+    await browser?.close().catch((e) => console.error('cannot close the browser', e));
   }
   if (failed) { console.error(`FAIL ${failed}`); process.exit(1); }
   console.log('PASS online duel connects and runs');
   process.exit(0);
-})();
+})().catch((e) => { console.error(`FAIL ${e}`); process.exit(1); });
