@@ -56,6 +56,11 @@ export function stepLanding(a: Pick<Anim, 'landT' | 'wasAir'>, m: Mage, dt: numb
   a.wasAir = !m.grounded && m.hp > 0;
 }
 
+/** First column of a mage sprite centred on `x`, kept whole on the grid: against a wall the sprite slides inwards. */
+export function spriteLeft(x: number, cols: number): number {
+  return Math.max(0, Math.min(cols - SPRITE_W, Math.round(x - SPRITE_W / 2)));
+}
+
 const BG = '#06070b';
 
 export class Scene {
@@ -321,7 +326,8 @@ export class Scene {
     const frameNo = pose === 'run' ? a.runPhase : pose === 'dead' ? a.deadT * 10 : this.t * 6;
     let frame = mageFrame({ pose, frame: frameNo, blink: a.blinkT < 0 });
     if (m.facing < 0) frame = mirror(frame);
-    const left = Math.round(x - SPRITE_W / 2);
+    const left = spriteLeft(x, g.cols);
+    const slide = left - Math.round(x - SPRITE_W / 2); // non-zero only against a wall; the staff follows the sprite
     const top = Math.round(row(y)) - SPRITE_H;
     const flashWhite = m.hurtT > 0.15 && Math.floor(this.t * 30) % 2 === 0;
     const blinkInv = m.invulnT > 0 && ghost < 0;
@@ -341,7 +347,7 @@ export class Scene {
     // Staff: from the front hand, pointing at the aim while casting, upright otherwise.
     const c = mageCenter(m);
     // The staff kicks back a cell for a moment right after a cast.
-    const handX = x + m.facing * (m.castFlash < 0.08 ? 5 : 6);
+    const handX = x + slide + m.facing * (m.castFlash < 0.08 ? 5 : 6);
     const handRow = row(y) - 8;
     const casting = m.casting || m.castFlash < 0.3;
     const aimA = Math.atan2(row(m.aimY) - row(c.y), m.aimX - c.x);

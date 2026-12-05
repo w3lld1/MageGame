@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { poseOf, stepLanding } from '../src/client/scene.ts';
+import { poseOf, spriteLeft, stepLanding } from '../src/client/scene.ts';
 import { SPRITE_H, SPRITE_W, mageFrame, mirror, type Pose } from '../src/client/sprites.ts';
 import { createGame } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
@@ -63,5 +63,13 @@ describe('mage pose', () => {
     m.grounded = false; m.hp = 0; stepLanding(a, m, 0.016);
     m.grounded = true; m.hp = 100; stepLanding(a, m, 0.016);
     expect(a.landT).toBe(0);
+  });
+});
+
+describe('sprite at the arena edge', () => {
+  it('stays whole on the grid: a mage against either wall is drawn from the first or up to the last column', () => {
+    expect(spriteLeft(3.5, 240)).toBe(0);
+    expect(spriteLeft(236.5, 240)).toBe(240 - SPRITE_W);
+    expect(spriteLeft(120, 240)).toBe(120 - SPRITE_W / 2);
   });
 });
