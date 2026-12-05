@@ -1,8 +1,9 @@
 {
-  "$comment": "Read by scripts/ci/skill-gate.mjs (codeFile) and scripts/ci/pr-process-check.mjs (test, prePushSteps, reviewers); .claude/pipeline/RULES.md, Lifecycle step 4. stacks: which kit groups install.mjs adds to core (node-ts, react, prisma-postgres, redis, docker, video, swift-ios, gamedev).",
+  "$comment": "Read by scripts/ci/skill-gate.mjs (codeFile) and scripts/ci/pr-process-check.mjs (test, prePushSteps, reviewers); .claude/pipeline/RULES.md, Lifecycle step 4. stacks: which kit groups install.mjs adds to core (node-ts, react, prisma-postgres, redis, docker, video, swift-ios, gamedev, auto).",
   "stacks": [
     "node-ts",
-    "gamedev"
+    "gamedev",
+    "auto"
   ],
   "codeFile": "^(src|app|lib|scripts|tests|packages|client|server|shared|tools)/(.+/)?[^/]+\\.([mc]?[jt]sx?|py|go|rs|sql|sh)$",
   "test": "(^|/)__tests__/|\\.(test|spec)\\.[cm]?[jt]sx?$|(^|/)test_[^/]+\\.py$",
