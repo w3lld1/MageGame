@@ -108,6 +108,8 @@ export function createBot(id: number, opts: BotOptions): Bot {
       }
       castHold = -1;
       if (s.phase !== 'fight' || rand() > 0.12 + opts.skill * 0.15) return input;
+      const incoming = s.projectiles.find((p) => (p.owner !== id || (p.bounced > 0 && p.age > 0.25)) && Math.abs(p.y - c.y) < 10 &&
+        Math.abs(p.x - c.x) > 9 && Math.abs(p.x - c.x) < 40 && p.vx * (c.x - p.x) > 0);
       const options: { slot: number; score: number; x?: number; y?: number }[] = [];
       me.build.spells.forEach((sp, slot) => {
         if (me.cooldowns[slot] > 0 || me.mana < spellCost(sp).mana) return;
@@ -125,7 +127,9 @@ export function createBot(id: number, opts: BotOptions): Bot {
           if (beamComing) { score = 2.5; x = c.x + Math.sign(dx) * 7; y = c.y; }
           else if (lavaClose) { score = 2; x = c.x; y = me.y + 3; }
           else if (dist < 70 && Math.abs(dy) < Math.abs(dx) - 9) { score = sp.element === 'ice' ? 0.6 : 0.9; x = f.x - Math.sign(dx) * 9; y = f.y; }
-          else { score = 0.35; x = c.x + dx * 0.4; y = c.y + dy * 0.4; }
+          // A shot flying in level with the bot, not yet at arm's length: wall it off on its side. A charged block
+          // would wait for its hold and come too late.
+          else if (incoming && !sp.mods.includes('charge')) { score = 1.4; x = c.x + Math.sign(incoming.x - c.x) * 7; y = c.y; }
         }
         if (score > 0) options.push({ slot, score: score * (0.6 + rand() * 0.8), x, y });
       });
