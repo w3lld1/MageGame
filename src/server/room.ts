@@ -5,6 +5,7 @@ import { cleanBuild } from '../rules/clean.ts';
 import { createGame, type GameEvent, type State } from '../rules/sim.ts';
 import type { Build } from '../rules/spell.ts';
 
+/** Place in the room: 0 is the creator, 1 the one who joined. */
 export type Seat = 0 | 1;
 
 /** What the room sends every second rules tick. */
@@ -14,12 +15,15 @@ export interface Snapshot {
   ack: [number, number];
 }
 
+/** Why the lobby refused to seat a player. */
 export type RoomError = 'not-found' | 'full' | 'bad-build' | 'bad-arena';
 
+/** The lobby's answer to create or join: a seat, or a refusal with a message for the player. */
 export type Entry =
   | { ok: true; code: string; seat: Seat }
   | { ok: false; error: RoomError; message: string };
 
+/** One duel: two seats and the rules state the room steps itself. */
 export interface Room {
   readonly code: string;
   readonly arena: number;
@@ -30,6 +34,7 @@ export interface Room {
   state(): State | null;
 }
 
+/** Rooms by code. create throws only when makeCode gives no free code in 100 tries (a program error). */
 export interface Lobby {
   create(build: unknown, arena: unknown): Entry;
   join(code: string, build: unknown): Entry;
