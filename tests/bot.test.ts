@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBot } from '../src/bot/bot.ts';
-import { createGame, step, NO_INPUT } from '../src/rules/sim.ts';
+import { createGame, lineClear, step, NO_INPUT, type Block } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
 
 describe('bot', () => {
@@ -17,5 +17,15 @@ describe('bot', () => {
       expect(s.matchWinner).toBe(1);
     }
     expect(own / 4).toBeLessThan(30);
+  });
+
+  it('line of fire: open air is clear, a block or a platform in between is not', () => {
+    const s = createGame([PRESETS[0], PRESETS[1]]);
+    const y = 10; // above the pillars of the first arena
+    expect(lineClear(s, 60, y, 180, y)).toBe(true);
+    s.blocks.push({ id: 99, owner: 1, element: 'ice', x: 118, y: y - 10, w: 4, h: 20, hp: 90, maxHp: 90, life: 8, explode: false, drift: false, contactCd: [0, 0] } as Block);
+    expect(lineClear(s, 60, y, 180, y)).toBe(false);
+    expect(lineClear(s, 60, y, 110, y)).toBe(true);
+    expect(lineClear(s, 120, 10, 120, 119)).toBe(false);
   });
 });

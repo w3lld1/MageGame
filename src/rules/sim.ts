@@ -216,7 +216,14 @@ function solids(s: State): Rect[] {
   return [...arenaOf(s).platforms, ...s.blocks];
 }
 
-export function solidAt(s: State, px: number, py: number): Rect | null {
+/** No wall, floor or block between two points, sampled every 2 wu; the end points themselves are not checked. */
+export function lineClear(s: State, x1: number, y1: number, x2: number, y2: number): boolean {
+  const n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 2);
+  for (let i = 1; i < n; i++) if (solidAt(s, x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n)) return false;
+  return true;
+}
+
+function solidAt(s: State, px: number, py: number): Rect | null {
   if (px < 0 || px >= ARENA.w || py < 0) return BOUNDS;
   for (const r of arenaOf(s).platforms) if (pointIn(px, py, r)) return r;
   for (const b of s.blocks) if (pointIn(px, py, b)) return b;
