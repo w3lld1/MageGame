@@ -26,7 +26,7 @@ jobs:
           BASE: ${{ github.base_ref }}
         run: |
           files=$(git diff --name-only "origin/$BASE...HEAD")
-          if grep -qE '^(src/rules/|src/client/(net|main|prediction|interp|input)\.ts|tests/e2e/|index\.html|vite\.config|package(-lock)?\.json$|\.github/workflows/ci\.yml)' <<< "$files"; then
+          if grep -qE '^(src/rules/|src/client/(net|main|prediction|interp|input|builder)\.ts|tests/e2e/|index\.html|vite\.config|package(-lock)?\.json$|\.github/workflows/ci\.yml)' <<< "$files"; then
             echo "e2e=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Online duel end to end

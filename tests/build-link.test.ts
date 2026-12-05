@@ -12,4 +12,10 @@ describe('build link', () => {
       expect(back).toEqual(b);
     }
   });
+
+  it('a link with a broken code opens nothing', () => {
+    const code = new URL(buildLink('https://x.test/g/', PRESETS[0])).searchParams.get('build')!;
+    expect(decodeBuild(`${code.slice(0, 8)}!`)).toBeNull();
+    expect(decodeBuild('')).toBeNull();
+  });
 });

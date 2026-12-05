@@ -488,6 +488,6 @@ else if (sharedCode !== null) {
   showMenu(); // starts the demo fight behind the builder, as when the builder is opened from the menu
   const shared = decodeBuild(sharedCode, `Билд ${sharedCode.trim()}`);
   if (shared) openBuilder(overlay, showMenu, shared, 'Билд друга открыт по ссылке: сохрани его, чтобы играть им');
-  else openBuilder(overlay, showMenu, undefined, 'Ссылка на билд не подходит: код испорчен');
+  else openBuilder(overlay, showMenu, pickBuild(prefs.p1), 'Ссылка на билд не подходит: код испорчен');
 } else showMenu();
 requestAnimationFrame(frame);

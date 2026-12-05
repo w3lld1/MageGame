@@ -66,6 +66,18 @@ const { chromium } = require('playwright');
     // The guest's prediction of its own mage agrees with the host once the keys are released.
     const predicted = await guest.evaluate(() => window.__glyph()?.predicted?.mages[1].x);
     if (typeof predicted !== 'number' || Math.abs(predicted - onHost) > 10) throw new Error(`guest prediction is off: host ${onHost}, predicted ${predicted}`);
+    // A friend's build link opens the builder with that build, then the address is the plain page again.
+    const friend = await browser.newPage();
+    watch(friend, 'friend');
+    await friend.goto('http://localhost:4174/?build=05za017e0');
+    await friend.waitForSelector('.builder');
+    const code = await friend.textContent('#code');
+    if (code !== '05za017e0' || !(await friend.textContent('.msg'))?.includes('по ссылке') || new URL(friend.url()).search !== '') {
+      throw new Error(`build link did not open: code ${code}, url ${friend.url()}`);
+    }
+    await friend.goto('http://localhost:4174/?build=bad');
+    await friend.waitForSelector('.builder');
+    if (!(await friend.textContent('.msg'))?.includes('не подходит')) throw new Error('a broken build link shows no error');
     if (errors.length) failed = `page errors: ${errors.join('; ')}`;
   } catch (e) {
     failed = String(e);
@@ -75,6 +87,6 @@ const { chromium } = require('playwright');
     await browser?.close().catch((e) => console.error('cannot close the browser', e));
   }
   if (failed) { console.error(`FAIL ${failed}`); process.exit(1); }
-  console.log('PASS online duel connects and runs');
+  console.log('PASS online duel connects and runs; build links open');
   process.exit(0);
 })().catch((e) => { console.error(`FAIL ${e}`); process.exit(1); });
