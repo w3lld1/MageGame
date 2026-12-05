@@ -4,15 +4,16 @@
 // inputs the host has not applied yet (`predict`); the host applies the guest's inputs one per step (`takeInput`).
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import { NO_INPUT, step, type GameEvent, type Input, type State } from '../rules/sim.ts';
+import { ARENAS } from '../rules/arena.ts';
 import { ARENA } from '../rules/data.ts';
 import { validateBuild, type Build } from '../rules/spell.ts';
 
 /** Raised whenever the messages change, so peers on different builds refuse each other with a clear message. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 export type NetMessage =
   | { t: 'hello'; build: Build; v: number }
-  | { t: 'start'; builds: [Build, Build]; v: number }
+  | { t: 'start'; builds: [Build, Build]; v: number; arena: number }
   /** `seq` numbers the guest's inputs; the host echoes the last one it applied as `ack` for the guest's prediction. */
   | { t: 'in'; input: Input; seq: number }
   | { t: 'snap'; state: State; events: GameEvent[]; ack: number };
@@ -102,7 +103,8 @@ export function isSnapshot(m: unknown): m is Extract<NetMessage, { t: 'snap' }> 
   if (r.t !== 'snap' || !Array.isArray(r.events) || r.events.length > 500 || typeof st !== 'object' || st === null) return false;
   const lists = ['mages', 'projectiles', 'zones', 'lingering', 'blocks'].map((k) => st[k]);
   return Array.isArray(st.mages) && st.mages.length === 2 && lists.every((l) => Array.isArray(l) && l.length < 1000)
-    && typeof st.phase === 'string' && typeof st.tick === 'number' && Array.isArray(st.wins);
+    && typeof st.phase === 'string' && typeof st.tick === 'number' && Array.isArray(st.wins)
+    && Number.isInteger(st.arena) && (st.arena as number) >= 0 && (st.arena as number) < ARENAS.length;
 }
 
 /** A short room code from letters that are easy to read aloud. */

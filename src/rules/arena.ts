@@ -8,24 +8,60 @@ export interface Rect {
   h: number;
 }
 
-/** The first arena: floating platforms over lava, two pillars to wall-jump from. Heights are given in rows. */
-export const PLATFORMS: Rect[] = [
-  { x: 8, y: 54 * ROW, w: 42, h: 3 * ROW },
-  { x: 190, y: 54 * ROW, w: 42, h: 3 * ROW },
-  { x: 100, y: 50 * ROW, w: 40, h: 3 * ROW },
-  { x: 38, y: 36 * ROW, w: 30, h: 3 * ROW },
-  { x: 172, y: 36 * ROW, w: 30, h: 3 * ROW },
-  { x: 104, y: 24 * ROW, w: 32, h: 3 * ROW },
-  { x: 6, y: 19 * ROW, w: 22, h: 3 * ROW },
-  { x: 212, y: 19 * ROW, w: 22, h: 3 * ROW },
-  { x: 80, y: 12 * ROW, w: 4, h: 26 * ROW },
-  { x: 156, y: 12 * ROW, w: 4, h: 26 * ROW },
-];
+export interface Arena {
+  name: string;
+  platforms: Rect[];
+  /** Feet positions where the two mages start a round. */
+  spawns: [{ x: number; y: number }, { x: number; y: number }];
+}
 
-/** Feet positions where the two mages start a round. */
-export const SPAWNS = [
-  { x: 28, y: 54 * ROW },
-  { x: 212, y: 54 * ROW },
+/** A left-right symmetric arena: `left` is mirrored to the right half, `middle` is used as is. Heights in rows. */
+function symmetric(name: string, left: Rect[], middle: Rect[], spawn: { x: number; y: number }): Arena {
+  const rows = (r: Rect): Rect => ({ x: r.x, y: r.y * ROW, w: r.w, h: r.h * ROW });
+  const mirror = (r: Rect): Rect => ({ ...r, x: ARENA.w - r.x - r.w });
+  const half = left.map(rows);
+  return {
+    name,
+    platforms: [...half, ...half.map(mirror), ...middle.map(rows)],
+    spawns: [{ x: spawn.x, y: spawn.y * ROW }, { x: ARENA.w - spawn.x, y: spawn.y * ROW }],
+  };
+}
+
+/** The arenas (GDD scope tier Alpha: 3 arenas). All of them are mirror images left to right, so neither side is
+ * favoured. Platforms are 3 rows thick; a mage needs about 16 rows of headroom. */
+export const ARENAS: Arena[] = [
+  // Floating platforms over lava, two pillars to wall-jump from.
+  symmetric('Руины', [
+    { x: 8, y: 54, w: 42, h: 3 },
+    { x: 38, y: 36, w: 30, h: 3 },
+    { x: 6, y: 19, w: 22, h: 3 },
+    { x: 80, y: 12, w: 4, h: 26 },
+  ], [
+    { x: 100, y: 50, w: 40, h: 3 },
+    { x: 104, y: 24, w: 32, h: 3 },
+  ], { x: 28, y: 54 }),
+  // Two hanging towers with lookouts on top (walk under them, wall-jump up them), a long bridge between them and a low
+  // island in the middle.
+  symmetric('Башни', [
+    { x: 8, y: 56, w: 38, h: 3 },
+    { x: 56, y: 22, w: 6, h: 16 },
+    { x: 46, y: 19, w: 26, h: 3 },
+    { x: 4, y: 34, w: 20, h: 3 },
+  ], [
+    { x: 96, y: 58, w: 48, h: 3 },
+    { x: 92, y: 38, w: 56, h: 3 },
+    { x: 110, y: 18, w: 20, h: 3 },
+  ], { x: 26, y: 56 }),
+  // A staircase of ledges up to one high platform in the middle; open sky above.
+  symmetric('Ступени', [
+    { x: 4, y: 58, w: 30, h: 3 },
+    { x: 40, y: 48, w: 24, h: 3 },
+    { x: 72, y: 38, w: 22, h: 3 },
+    { x: 8, y: 28, w: 24, h: 3 },
+  ], [
+    { x: 104, y: 28, w: 32, h: 3 },
+    { x: 100, y: 60, w: 40, h: 3 },
+  ], { x: 19, y: 58 }),
 ];
 
 export const BOUNDS: Rect = { x: 0, y: 0, w: ARENA.w, h: ARENA.h };

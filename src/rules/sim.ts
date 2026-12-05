@@ -1,6 +1,6 @@
 // The combat rules: one deterministic module for the client, a future room server and the bots.
 // No DOM, no Math.random: the same inputs always give the same match.
-import { BOUNDS, PLATFORMS, SPAWNS, overlaps, pointIn, type Rect } from './arena.ts';
+import { ARENAS, BOUNDS, overlaps, pointIn, type Rect } from './arena.ts';
 import {
   ARENA, BEAM, BLOCK, DT, ELEMENT_FX, MAGE, MOD_FX, MOVEMENT, PROJECTILE, ROUND, SHIELD, ZONE,
   type Element,
@@ -137,6 +137,7 @@ export type GameEvent =
 export type Phase = 'intro' | 'fight' | 'outro' | 'over';
 
 export interface State {
+  arena: number;
   tick: number;
   phase: Phase;
   phaseT: number;
@@ -172,8 +173,8 @@ function movementStat(m: Mage, key: MovementStat, base: number): number {
   return table[key] ?? base;
 }
 
-function newMage(id: number, build: Build): Mage {
-  const spawn = SPAWNS[id];
+function newMage(id: number, build: Build, arena: number): Mage {
+  const spawn = ARENAS[arena].spawns[id];
   return {
     id, build, x: spawn.x, y: spawn.y, vx: 0, vy: 0,
     hp: MAGE.hp, mana: MAGE.mana, stamina: MAGE.stamina,
@@ -184,19 +185,20 @@ function newMage(id: number, build: Build): Mage {
   };
 }
 
-/** A fresh match between two builds. */
-export function createGame(builds: [Build, Build]): State {
+/** A fresh match between two builds on arena `arena` (an index into ARENAS; out of range means the first). */
+export function createGame(builds: [Build, Build], arena = 0): State {
   const s: State = {
+    arena: Number.isInteger(arena) && arena >= 0 && arena < ARENAS.length ? arena : 0,
     tick: 0, phase: 'intro', phaseT: 0, time: 0, round: 1, wins: [0, 0], roundWinner: null, matchWinner: null, matchOver: false,
     lavaY: ROUND.lavaFrom, mages: [], projectiles: [], zones: [], lingering: [], blocks: [], nextId: 1,
   };
-  s.mages = builds.map((b, i) => newMage(i, b));
+  s.mages = builds.map((b, i) => newMage(i, b, s.arena));
   resetRound(s);
   return s;
 }
 
 function resetRound(s: State): void {
-  s.mages = s.mages.map((m) => newMage(m.id, m.build));
+  s.mages = s.mages.map((m) => newMage(m.id, m.build, s.arena));
   for (const m of s.mages) m.dashCharges = movementStat(m, 'dashCharges', MAGE.dashCharges);
   s.projectiles = [];
   s.zones = [];
@@ -211,12 +213,12 @@ function resetRound(s: State): void {
 
 /** Solid rectangles for movement and projectiles. */
 function solids(s: State): Rect[] {
-  return [...PLATFORMS, ...s.blocks];
+  return [...ARENAS[s.arena].platforms, ...s.blocks];
 }
 
 function solidAt(s: State, px: number, py: number): Rect | null {
   if (px < 0 || px >= ARENA.w || py < 0) return BOUNDS;
-  for (const r of PLATFORMS) if (pointIn(px, py, r)) return r;
+  for (const r of ARENAS[s.arena].platforms) if (pointIn(px, py, r)) return r;
   for (const b of s.blocks) if (pointIn(px, py, b)) return b;
   return null;
 }

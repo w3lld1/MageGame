@@ -9,6 +9,7 @@ import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
+import { ARENAS } from '../rules/arena.ts';
 import { PROTOCOL, cleanBuild, cleanInput, cleanSeq, hostRoom, isSnapshot, joinRoom, newRoomCode, takeInput, type Link, type Queued } from './net.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
 import { PALETTES, Scene } from './scene.ts';
@@ -73,11 +74,12 @@ interface Battle {
 let battle: Battle | null = null;
 let seedCounter = Date.now() % 100000;
 /** Menu choices, by build name so saving or deleting a build does not shift them. */
-const prefs = { p1: PRESETS[0].name, p2: PRESETS[1].name, difficulty: 1 };
+const prefs = { p1: PRESETS[0].name, p2: PRESETS[1].name, difficulty: 1, arena: -1 };
 try {
   const raw = JSON.parse(localStorage.getItem('glyph.prefs') ?? '{}') as Record<string, unknown>;
   if (typeof raw.p1 === 'string') prefs.p1 = raw.p1;
   if (typeof raw.p2 === 'string') prefs.p2 = raw.p2;
+  if (Number.isInteger(raw.arena) && (raw.arena as number) >= -1 && (raw.arena as number) < ARENAS.length) prefs.arena = raw.arena as number;
   if (Number.isInteger(raw.difficulty) && (raw.difficulty as number) >= 0 && (raw.difficulty as number) < DIFFICULTY.length) prefs.difficulty = raw.difficulty as number;
 } catch (e) {
   console.warn('Glyph: menu settings ignored', e);
@@ -90,7 +92,10 @@ const savePrefs = (): void => {
   }
 };
 
-function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null): void {
+/** The arena from the menu choice; -1 there means a random one for every match. */
+const chooseArena = (): number => (prefs.arena >= 0 && prefs.arena < ARENAS.length ? prefs.arena : Math.floor(Math.random() * ARENAS.length));
+
+function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null, arena = chooseArena()): void {
   if (battle?.net && battle.net !== net) battle.net.link.close();
   // Keep the guest's input numbers growing across a rematch: the host drops numbers it has already seen.
   if (net) Object.assign(net, { ...newNet(net.role, net.link), pred: { ...newPrediction(), seq: net.pred.seq } });
@@ -98,7 +103,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null)
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
     mode,
-    state: createGame(builds),
+    state: createGame(builds, arena),
     builds,
     bots: mode === 'demo' ? [createBot(0, { skill: 0.7, seed: seedCounter++ }), createBot(1, { skill: 0.7, seed: seedCounter++ })]
       : mode === 'bot' ? [null, createBot(1, { skill, seed: seedCounter++ })] : [null, null],
@@ -132,7 +137,8 @@ function showMenu(): void {
       <div class="subtitle">Глиф: дуэль магов</div>
       <div class="row"><label>Твой билд: <select id="p1">${opts(prefs.p1)}</select></label>
         <label>Соперник: <select id="p2">${opts(prefs.p2)}</select></label></div>
-      <div class="row"><label>Бот: <select id="diff">${DIFFICULTY.map((d, i) => `<option value="${i}" ${i === prefs.difficulty ? 'selected' : ''}>${d.name}</option>`).join('')}</select></label></div>
+      <div class="row"><label>Арена: <select id="arena"><option value="-1">Случайная</option>${ARENAS.map((a, i) => `<option value="${i}" ${i === prefs.arena ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+        <label>Бот: <select id="diff">${DIFFICULTY.map((d, i) => `<option value="${i}" ${i === prefs.difficulty ? 'selected' : ''}>${d.name}</option>`).join('')}</select></label></div>
       <div class="buttons">
         <button id="vsbot" class="big">Бой с ботом</button>
         <button id="hotseat" class="big">Двое за одним компьютером</button>
@@ -145,6 +151,7 @@ function showMenu(): void {
   const sel = (id: string): HTMLSelectElement => overlay.querySelector(`#${id}`) as HTMLSelectElement;
   sel('p1').addEventListener('change', (e) => { prefs.p1 = builds[+(e.target as HTMLSelectElement).value].name; savePrefs(); });
   sel('p2').addEventListener('change', (e) => { prefs.p2 = builds[+(e.target as HTMLSelectElement).value].name; savePrefs(); });
+  sel('arena').addEventListener('change', (e) => { prefs.arena = +(e.target as HTMLSelectElement).value; savePrefs(); });
   sel('diff').addEventListener('change', (e) => { prefs.difficulty = +(e.target as HTMLSelectElement).value; savePrefs(); });
   const go = (mode: Mode): void => { sound.unlock(); startBattle(mode, [pickBuild(prefs.p1), pickBuild(prefs.p2)]); };
   overlay.querySelector('#vsbot')?.addEventListener('click', () => go('bot'));
@@ -159,7 +166,7 @@ function startDemo(): void {
   const list = PRESETS;
   const a = list[seedCounter % list.length];
   const b = list[(seedCounter + 1) % list.length];
-  startBattle('demo', [a, b]);
+  startBattle('demo', [a, b], null, seedCounter % ARENAS.length);
 }
 
 function showHelp(): void {
@@ -223,8 +230,9 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       if (!theirs) { showMessage('Билд соперника не подходит', 'Он нарушает правила конструктора.'); return; }
       started = true;
       const builds: [Build, Build] = [myBuild, theirs];
-      link.send({ t: 'start', builds, v: PROTOCOL });
-      startBattle('online', builds, net);
+      const arena = chooseArena();
+      link.send({ t: 'start', builds, v: PROTOCOL, arena });
+      startBattle('online', builds, net, arena);
     } else if (role === 'host' && m.t === 'in' && started) {
       const seq = cleanSeq(m.seq);
       // The channel is ordered; a repeated or older number is a misbehaving peer and is dropped.
@@ -238,7 +246,7 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       const builds = Array.isArray(m.builds) && m.builds.length === 2 ? m.builds.map(cleanBuild) : [];
       if (builds.length !== 2 || !builds[0] || !builds[1]) { showMessage('Хозяин прислал неверные билды', 'Обнови страницу и попробуй ещё раз.'); return; }
       started = true;
-      startBattle('online', [builds[0], builds[1]], net);
+      startBattle('online', [builds[0], builds[1]], net, typeof m.arena === 'number' ? m.arena : 0);
     } else if (role === 'guest' && started && battle?.net === net && isSnapshot(m)) {
       // Blend on from what is on screen now, so an early snapshot does not make the mages jump back.
       battle.prev = battle.shown ?? battle.state;
@@ -314,8 +322,9 @@ function showAfterMatch(b: Battle): void {
 
 function rematch(b: Battle): void {
   if (b.net?.role === 'guest') return;
-  if (b.net) b.net.link.send({ t: 'start', builds: b.builds, v: PROTOCOL });
-  startBattle(b.mode, b.builds, b.net);
+  const arena = chooseArena();
+  if (b.net) b.net.link.send({ t: 'start', builds: b.builds, v: PROTOCOL, arena });
+  startBattle(b.mode, b.builds, b.net, arena);
 }
 
 function showError(e: unknown): void {

@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { rng } from '../src/bot/bot.ts';
 import { simulateMatch } from '../src/bot/match.ts';
+import { ARENAS } from '../src/rules/arena.ts';
 import { randomBuild } from '../src/rules/random-build.ts';
 import { PRESETS, encodeBuild, spellName, NAMES, type Build } from '../src/rules/spell.ts';
 
@@ -20,13 +21,20 @@ const note = (key: string, won: number): void => {
 const t0 = Date.now();
 let ticks = 0;
 let matches = 0;
+/** Per arena: matches, wins of the left mage, draws, game time; the arenas take turns. */
+const arenaStats = ARENAS.map(() => ({ n: 0, left: 0, d: 0, ticks: 0 }));
 for (let i = 0; i < pool.length; i++) {
   for (let k = 0; k < perBuild; k++) {
     let j = Math.floor(rand() * pool.length);
     if (j === i) j = (j + 1) % pool.length;
     const side = k % 2;
     const pair: [Build, Build] = side === 0 ? [pool[i], pool[j]] : [pool[j], pool[i]];
-    const r = simulateMatch(pair, seed * 100000 + matches);
+    const arena = matches % ARENAS.length;
+    const r = simulateMatch(pair, seed * 100000 + matches, 0.7, undefined, arena);
+    const as = arenaStats[arena];
+    as.n++;
+    as.ticks += r.ticks;
+    if (r.winner === 0) as.left++; else if (r.winner === null) as.d++;
     matches++;
     ticks += r.ticks;
     const res = r.winner === null ? 0.5 : r.winner === side ? 1 : 0;
@@ -60,6 +68,10 @@ let md = `# Прогон баланса\n\nСид ${seed}, билдов ${pool.l
 for (const [k, v] of [...part.entries()].sort((a, b) => b[1].w / b[1].n - a[1].w / a[1].n)) {
   const r = v.w / v.n;
   md += `| ${label(k)} | ${pct(r)}${r > 0.6 ? ' ⚠' : ''} | ${v.n} |\n`;
+}
+md += `\n## Арены\n\nАрены зеркальны, так что левый маг должен выигрывать около половины решённых матчей.\n\n| Арена | Матчей | Победы слева | Ничьи | Средний матч |\n|---|---|---|---|---|\n`;
+for (const [i, a] of arenaStats.entries()) {
+  md += `| ${ARENAS[i].name} | ${a.n} | ${pct(a.left / Math.max(1, a.n - a.d))} | ${pct(a.d / Math.max(1, a.n))} | ${(a.ticks / Math.max(1, a.n) / 60).toFixed(0)} с |\n`;
 }
 md += `\n## Пресеты\n\n| Пресет | Доля побед | П/П/Н |\n|---|---|---|\n`;
 for (const row of rows.filter((x) => PRESETS.includes(x.b))) md += `| ${row.b.name} | ${pct(row.r)} | ${row.s.w}/${row.s.l}/${row.s.d} |\n`;
