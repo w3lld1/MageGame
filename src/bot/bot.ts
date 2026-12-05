@@ -125,7 +125,8 @@ export function createBot(id: number, opts: BotOptions): Bot {
           if (beamComing) { score = 2.5; x = c.x + Math.sign(dx) * 7; y = c.y; }
           else if (lavaClose) { score = 2; x = c.x; y = me.y + 3; }
           else if (dist < 70 && Math.abs(dy) < Math.abs(dx) - 9) { score = sp.element === 'ice' ? 0.6 : 0.9; x = f.x - Math.sign(dx) * 9; y = f.y; }
-          else { score = 0.35; x = c.x + dx * 0.4; y = c.y + dy * 0.4; }
+          // A shot on its way: wall it off in front of the bot.
+          else if (threat) { score = 1.4; x = c.x + Math.sign(threat.x - c.x || dx) * 7; y = c.y; }
         }
         if (score > 0) options.push({ slot, score: score * (0.6 + rand() * 0.8), x, y });
       });
