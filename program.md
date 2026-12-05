@@ -16,6 +16,8 @@ of them. The owner edits it when the loop works badly; an iteration never does.
    - `spec`: turn the milestone's scenarios into acceptance tests in new files under `tests/acceptance/`. Each test
      carries its scenario's name, which no other test has, runs, and fails on its assertion: not on an import, a
      syntax error or a timeout. The project's checklist (build, unit, lint) must still pass with the new files.
+     Name the files `tests/acceptance/<name>.test.ts`: Vitest collects no other name. `tsc` checks these files too, so
+     drive the scenarios only through code that already exists (the rules simulation, the ids in `src/rules/data.ts`).
    - `plan`: Skill `ponytail`, then `/ecc-plan` for the milestone. Write only `.claude/plans/<name>.plan.md`; it names
      the PRD file. Do not wait for approval and do not edit the PRD: the milestone is already approved, the loop
      tracks its status.

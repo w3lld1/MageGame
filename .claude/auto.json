@@ -47,7 +47,22 @@
     "tsconfig.json",
     "project.yaml",
     ".claude/engines/",
-    ".claude/genres/"
+    ".claude/genres/",
+    "vite.config.js",
+    "vite.config.mjs",
+    "vite.config.cjs",
+    "vite.config.mts",
+    "vite.config.cts",
+    "vitest.config.ts",
+    "vitest.config.js",
+    "vitest.config.mjs",
+    "vitest.config.cjs",
+    "vitest.config.mts",
+    "vitest.config.cts",
+    "vitest.workspace.ts",
+    "vitest.workspace.js",
+    "vitest.workspace.json",
+    ".npmrc"
   ],
   "deps": [
     "package.json",

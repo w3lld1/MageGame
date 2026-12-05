@@ -18,6 +18,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # Scenarios of merged milestones stay green on main (the autonomous loop's judge runs them too).
+      - run: npm run acceptance
       - run: npm run build
       # The online e2e needs a browser (about a minute of setup), so it runs only when the PR touches the online code.
       - name: Does the PR touch the online duel?
