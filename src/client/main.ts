@@ -1,7 +1,7 @@
 // Entry point: the menu, the build screen and the battle loop (fixed 60 Hz rules step, render every frame).
 import { createBot, type Bot } from '../bot/bot.ts';
 import { DT } from '../rules/data.ts';
-import { NO_INPUT, createGame, step, type GameEvent, type Input, type State } from '../rules/sim.ts';
+import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
 import { PRESETS, type Build } from '../rules/spell.ts';
 import { Sound } from './audio.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
@@ -9,7 +9,7 @@ import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
-import { cleanBuild, cleanInput, cleanSeq, hostRoom, isSnapshot, joinRoom, newRoomCode, predict, type Link } from './net.ts';
+import { cleanBuild, cleanInput, cleanSeq, hostRoom, isSnapshot, joinRoom, newRoomCode, predict, takeInput, unconfirmed, type Link, type Queued } from './net.ts';
 import { PALETTES, Scene } from './scene.ts';
 import { TITLE } from './sprites.ts';
 
@@ -18,21 +18,26 @@ type Mode = 'bot' | 'hotseat' | 'demo' | 'online';
 interface Net {
   role: 'host' | 'guest';
   link: Link;
-  /** Host: the guest's latest input, and presses seen since the last step (a tap between two steps still counts). */
+  /** Host: guest inputs waiting for a step, the last one stepped, when one last arrived, and its number (`ack`). */
+  queue: Queued[];
   remote: Input;
-  taps: Input;
   remoteAt: number;
-  /** Host: number of the guest input in `remote`, sent back as `ack`. */
-  remoteSeq: number;
+  ack: number;
   pending: GameEvent[];
-  /** Guest: the last input number sent, inputs the host has not applied yet, and the own mage predicted from them. */
+  /** Guest: the last input number sent, inputs the host has not stepped yet, and the state predicted from them. */
   seq: number;
-  unacked: { seq: number; input: Input }[];
+  unacked: Queued[];
   predicted: State | null;
+  /** Guest: the own mage's predicted spot before the last local step, and the drawn correction that fades out. */
+  ownPrev: { x: number; y: number } | null;
+  offset: { x: number; y: number };
 }
 
-/** The guest replays at most this many unconfirmed inputs (one second); a longer lag just shows the host's view. */
+/** Over this many unconfirmed inputs (one second) the guest stops predicting and draws the host's view until the
+ * next snapshot. */
 const MAX_UNACKED = 60;
+/** How fast a prediction correction fades on screen, per second. */
+const CORRECTION_FADE = 12;
 
 /** After this long without the guest's input the host treats the guest as idle (no stuck running or casting). */
 const REMOTE_STALE_MS = 200;
@@ -94,7 +99,7 @@ const savePrefs = (): void => {
 
 function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null): void {
   if (battle?.net && battle.net !== net) battle.net.link.close();
-  if (net) { net.remote = idle(); net.taps = idle(); net.pending = []; net.remoteSeq = 0; net.unacked = []; net.predicted = null; }
+  if (net) Object.assign(net, { queue: [], remote: idle(), ack: 0, pending: [], unacked: [], predicted: null, ownPrev: null, offset: { x: 0, y: 0 } });
   const fx = new Fx();
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
@@ -198,19 +203,37 @@ function roomUrl(code: string): string {
   return `${location.origin}${location.pathname}?room=${code}`;
 }
 
-/** The guest's input for one host step: held keys from the latest message, plus any tap since the last step. */
+/** The guest's input for one host step: the next queued input, or the last one held while none waits. */
 function remoteInput(net: Net): Input {
-  if (performance.now() - net.remoteAt > REMOTE_STALE_MS) { net.taps = idle(); return { ...idle(), aimX: net.remote.aimX, aimY: net.remote.aimY }; }
-  const r = net.remote;
-  const t = net.taps;
-  const inp: Input = { ...r, jump: r.jump || t.jump, dash: r.dash || t.dash, cast: [r.cast[0] || t.cast[0], r.cast[1] || t.cast[1], r.cast[2] || t.cast[2], r.cast[3] || t.cast[3]] };
-  net.taps = idle();
-  return inp;
+  if (!net.queue.length && performance.now() - net.remoteAt > REMOTE_STALE_MS) {
+    net.remote = { ...idle(), aimX: net.remote.aimX, aimY: net.remote.aimY };
+    return net.remote;
+  }
+  const { input, seq } = takeInput(net.queue, net.remote);
+  net.remote = input;
+  if (seq !== null) net.ack = seq;
+  return input;
+}
+
+/** The guest's own mage as drawn: movement from the prediction, smoothed between local steps and after corrections;
+ * health, mana and statuses from the host, which alone decides hits. */
+function ownMage(net: Net, auth: Mage | undefined, t: number): Mage | undefined {
+  const p = net.predicted?.mages[1];
+  if (!p || !auth) return undefined;
+  const from = net.ownPrev ?? p;
+  const k = Math.min(1, Math.max(0, t));
+  return {
+    ...p,
+    x: from.x + (p.x - from.x) * k + net.offset.x,
+    y: from.y + (p.y - from.y) * k + net.offset.y,
+    hp: auth.hp, mana: auth.mana, cooldowns: auth.cooldowns, hurtT: auth.hurtT, burnT: auth.burnT, slowT: auth.slowT, shockT: auth.shockT,
+  };
 }
 
 /** Wires a link into a battle: the host steps the rules, the guest mirrors snapshots. Peer messages are untrusted. */
 function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
-  const net: Net = { role, link, remote: idle(), taps: idle(), remoteAt: 0, remoteSeq: 0, pending: [], seq: 0, unacked: [], predicted: null };
+  const net: Net = { role, link, queue: [], remote: idle(), remoteAt: 0, ack: 0, pending: [], seq: 0, unacked: [], predicted: null, ownPrev: null, offset: { x: 0, y: 0 } };
+  let lastQueued = 0;
   let started = false;
   link.onMessage((raw) => {
     const m = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
@@ -222,12 +245,12 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       link.send({ t: 'start', builds });
       startBattle('online', builds, net);
     } else if (role === 'host' && m.t === 'in' && started) {
-      const i = cleanInput(m.input);
-      const t = net.taps;
-      net.taps = { ...t, jump: t.jump || i.jump, dash: t.dash || i.dash, cast: [t.cast[0] || i.cast[0], t.cast[1] || i.cast[1], t.cast[2] || i.cast[2], t.cast[3] || i.cast[3]] };
-      net.remote = i;
+      const seq = cleanSeq(m.seq);
+      // The channel is ordered; a repeated or older number is a misbehaving peer and is dropped.
+      if (seq <= lastQueued) return;
+      lastQueued = seq;
+      net.queue.push({ seq, input: cleanInput(m.input) });
       net.remoteAt = performance.now();
-      net.remoteSeq = Math.max(net.remoteSeq, cleanSeq(m.seq));
     } else if (role === 'guest' && m.t === 'start') {
       const builds = Array.isArray(m.builds) && m.builds.length === 2 ? m.builds.map(cleanBuild) : [];
       if (builds.length !== 2 || !builds[0] || !builds[1]) { showMessage('Хозяин прислал неверные билды', 'Обнови страницу и попробуй ещё раз.'); return; }
@@ -238,8 +261,21 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       battle.prev = battle.shown ?? battle.state;
       battle.state = m.state;
       battle.snapAt = performance.now();
-      net.unacked = net.unacked.filter((u) => u.seq > cleanSeq(m.ack)).slice(-MAX_UNACKED);
-      net.predicted = predict(m.state, net.unacked);
+      net.unacked = unconfirmed(net.unacked, cleanSeq(m.ack));
+      const before = battle.shown?.mages[1];
+      try {
+        net.predicted = predict(m.state, net.unacked);
+      } catch (e) {
+        // A snapshot the rules cannot step: draw the host's view until the next one.
+        console.warn('Glyph: cannot predict from the snapshot', e);
+        net.predicted = null;
+      }
+      const after = net.predicted?.mages[1];
+      // Keep the own mage where it is on screen and let the correction fade, unless it moved far (respawn).
+      const dx = before && after ? before.x - after.x : 0;
+      const dy = before && after ? before.y - after.y : 0;
+      net.offset = Math.abs(dx) < 30 && Math.abs(dy) < 30 ? { x: dx, y: dy } : { x: 0, y: 0 };
+      net.ownPrev = null;
       battle.fx.consume(m.events, m.state);
       sound.play(m.events);
     }
@@ -356,6 +392,9 @@ function tick(now: number): void {
         const seq = ++b.net.seq;
         b.net.link.send({ t: 'in', input, seq });
         b.net.unacked.push({ seq, input });
+        if (b.net.unacked.length > MAX_UNACKED) { b.net.unacked = []; b.net.predicted = null; }
+        const own = b.net.predicted?.mages[1];
+        b.net.ownPrev = own ? { x: own.x, y: own.y } : null;
         if (b.net.predicted) step(b.net.predicted, [idle(), input]);
       }
     } else if (!b.paused) {
@@ -369,7 +408,7 @@ function tick(now: number): void {
         if (b.net) {
           b.net.pending.push(...ev);
           // Snapshots at 30 per second (GDD Network).
-          if (b.state.tick % 2 === 0) { b.net.link.send({ t: 'snap', state: b.state, events: b.net.pending, ack: b.net.remoteSeq }); b.net.pending = []; }
+          if (b.state.tick % 2 === 0) { b.net.link.send({ t: 'snap', state: b.state, events: b.net.pending, ack: b.net.ack }); b.net.pending = []; }
         }
       }
     }
@@ -377,7 +416,11 @@ function tick(now: number): void {
     const t = b.paused ? 1 : b.net?.role === 'guest' ? (performance.now() - b.snapAt) / (2 * DT * 1000) : acc / DT;
     const blended = blend(b.prev, b.state, t);
     // The guest's own mage comes from its prediction; the host's mage and the spells from the snapshots.
-    const own = b.net?.role === 'guest' ? b.net.predicted?.mages[1] : undefined;
+    if (b.net?.role === 'guest') {
+      const fade = Math.exp(-CORRECTION_FADE * dt);
+      b.net.offset = { x: b.net.offset.x * fade, y: b.net.offset.y * fade };
+    }
+    const own = b.net?.role === 'guest' ? ownMage(b.net, blended.mages[1], acc / DT) : undefined;
     const shown = own && blended.mages[1] ? { ...blended, mages: [blended.mages[0], own] } : blended;
     b.shown = shown;
     if (!b.paused) {
