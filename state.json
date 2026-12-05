@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m1",
   "head": "5a52c775dc65ae0e78e8f27e12d7c8516ac52ca6002e4efd7f39ebd1656ecf12",
-  "next": 6,
+  "next": 7,
   "builds": 2,
-  "active": null,
+  "active": {
+    "n": 6,
+    "id": "m1-room-leave",
+    "kind": "build",
+    "branch": "slice/m1-6",
+    "base": "5a52c775dc65ae0e78e8f27e12d7c8516ac52ca6002e4efd7f39ebd1656ecf12",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m1-room": "approved"
   },
