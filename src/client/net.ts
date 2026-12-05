@@ -1,20 +1,30 @@
 // Online duel by link (GDD step 5, first cut): peer to peer over WebRTC through the public PeerJS broker.
 // The host runs the rules and sends snapshots; the guest sends its input every tick and draws the snapshots.
-// There is no server yet, so the host is the authority; client prediction comes with the room server.
+// There is no server yet, so the host is the authority. The guest predicts its own mage from the last snapshot and the
+// inputs the host has not applied yet (`predict`); the host applies the guest's inputs one per step (`takeInput`).
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
-import type { GameEvent, Input, State } from '../rules/sim.ts';
+import { NO_INPUT, step, type GameEvent, type Input, type State } from '../rules/sim.ts';
 import { ARENA } from '../rules/data.ts';
 import { validateBuild, type Build } from '../rules/spell.ts';
 
+/** Raised whenever the messages change, so peers on different builds refuse each other with a clear message. */
+export const PROTOCOL = 2;
+
 export type NetMessage =
-  | { t: 'hello'; build: Build }
-  | { t: 'start'; builds: [Build, Build] }
-  | { t: 'in'; input: Input }
-  | { t: 'snap'; state: State; events: GameEvent[] };
+  | { t: 'hello'; build: Build; v: number }
+  | { t: 'start'; builds: [Build, Build]; v: number }
+  /** `seq` numbers the guest's inputs; the host echoes the last one it applied as `ack` for the guest's prediction. */
+  | { t: 'in'; input: Input; seq: number }
+  | { t: 'snap'; state: State; events: GameEvent[]; ack: number };
 
 const PREFIX = 'glyph-duel-';
 
 const num = (v: unknown, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
+
+/** The input number from a peer message: a positive safe integer, or 0 for anything else. */
+export function cleanSeq(raw: unknown): number {
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
+}
 
 /** The peer is not trusted: an input is rebuilt field by field, out-of-range numbers are clamped. */
 export function cleanInput(raw: unknown): Input {
@@ -54,6 +64,9 @@ export interface Link {
   close(): void;
 }
 
+/** Milliseconds every message waits before it is sent; set only by the end-to-end test build (VITE_NET_DELAY). */
+const SEND_DELAY = Number(import.meta.env.VITE_NET_DELAY) || 0;
+
 function wrap(peer: Peer, conn: DataConnection): Link {
   let closed = false;
   let closeCb: ((reason: string) => void) | null = null;
@@ -68,7 +81,13 @@ function wrap(peer: Peer, conn: DataConnection): Link {
   // Losing the broker after the peers met does not break the duel: only the data connection matters.
   peer.on('error', (e) => console.warn('Glyph: broker error', e.type, e));
   return {
-    send: (m) => { if (!closed && conn.open) void conn.send(m); },
+    send: (m) => {
+      if (closed || !conn.open) return;
+      if (!SEND_DELAY) { void conn.send(m); return; }
+      // Test builds only: a fixed delay stands in for a slow network. The message is copied now, as sending would.
+      const copy = structuredClone(m);
+      setTimeout(() => { if (!closed && conn.open) void conn.send(copy); }, SEND_DELAY);
+    },
     onMessage: (cb) => conn.on('data', (d: unknown) => { if (!closed) cb(d); }),
     onClose: (cb) => { closeCb = cb; },
     close: () => { if (closed) return; closed = true; conn.close(); peer.destroy(); },
@@ -99,6 +118,46 @@ export interface Room {
   link: Promise<Link>;
   /** Stops waiting and frees the room code. */
   cancel(): void;
+}
+
+export interface Queued {
+  seq: number;
+  input: Input;
+}
+
+/** Host: past this many waiting guest inputs the oldest are merged. Late inputs are queued, not dropped, so without
+ * a small cap every network hiccup would add a step of delay for good. */
+export const MAX_QUEUE = 2;
+
+const orPresses = (a: Input, b: Input): Input => ({
+  ...b, jump: a.jump || b.jump, dash: a.dash || b.dash, cast: [a.cast[0] || b.cast[0], a.cast[1] || b.cast[1], a.cast[2] || b.cast[2], a.cast[3] || b.cast[3]],
+});
+
+/** Host: the guest input for one rules step, one queued input per step so the host steps what the guest predicted.
+ * `seq` is what the snapshot acknowledges; null when the queue was empty and the last input is held again (presses
+ * only fire on a change, so holding repeats nothing). Changes `queue`. */
+export function takeInput(queue: Queued[], last: Input): { input: Input; seq: number | null } {
+  while (queue.length > MAX_QUEUE) {
+    const old = queue.shift() as Queued;
+    queue[0] = { seq: queue[0].seq, input: orPresses(old.input, queue[0].input) };
+  }
+  const next = queue.shift();
+  return next ? { input: next.input, seq: next.seq } : { input: last, seq: null };
+}
+
+/** Guest: the inputs the host has not stepped yet, after a snapshot that acknowledges `ack`. */
+export function unconfirmed(unacked: Queued[], ack: number): Queued[] {
+  return unacked.filter((u) => u.seq > ack);
+}
+
+/** Guest prediction: the host's snapshot plus the guest's inputs it has not applied yet, run through the same rules
+ * (the host's mage is assumed idle). The guest draws only its own mage from it, so the mage answers the keys at once
+ * instead of a round trip later. The snapshot is not changed. */
+export function predict(auth: State, unacked: Queued[]): State {
+  const p = structuredClone(auth);
+  const hostIdle: Input = { ...NO_INPUT, cast: [false, false, false, false] };
+  for (const u of unacked) step(p, [hostIdle, u.input]);
+  return p;
 }
 
 /** Opens a room; `link` resolves when a guest connects. `onReady` runs once the broker accepted the code. */

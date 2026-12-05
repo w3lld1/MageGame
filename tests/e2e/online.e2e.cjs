@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 
 (async () => {
   const broker = PeerServer({ port: 9000, host: '127.0.0.1', path: '/' });
-  execSync('npx vite build --outDir .e2e-dist --emptyOutDir', { env: { ...process.env, VITE_PEER_HOST: '127.0.0.1:9000' }, stdio: 'ignore' });
+  execSync('npx vite build --outDir .e2e-dist --emptyOutDir', { env: { ...process.env, VITE_PEER_HOST: '127.0.0.1:9000', VITE_NET_DELAY: '60' }, stdio: 'ignore' });
   // Its own process group, so the whole group (npx and the vite child) can be stopped on every way out.
   const preview = spawn('npx', ['vite', 'preview', '--outDir', '.e2e-dist', '--port', '4174', '--strictPort'], { stdio: 'ignore', detached: true });
   preview.on('error', (e) => console.error('cannot start the preview server', e));
@@ -48,12 +48,21 @@ const { chromium } = require('playwright');
     const before = await guestX(host);
     await guest.mouse.move(100, 300);
     await guest.keyboard.down('KeyA');
-    await guest.waitForTimeout(800);
+    await guest.waitForTimeout(400);
+    // Each message waits 60 ms (VITE_NET_DELAY), so the host's view of the guest is two delays behind the keys;
+    // the guest's prediction of its own mage must run ahead of the last snapshot while the key is held.
+    const lead = await guest.evaluate(() => { const g = window.__glyph(); return g.state.mages[1].x - g.predicted.mages[1].x; });
+    console.log(`prediction lead ${lead.toFixed(1)} wu`);
+    if (!(lead > 3)) throw new Error(`guest prediction does not run ahead of the snapshot: lead ${lead}`);
+    await guest.waitForTimeout(400);
     await guest.keyboard.up('KeyA');
-    await guest.waitForTimeout(300);
+    await guest.waitForTimeout(600);
     const [onHost, onGuest] = [await guestX(host), await guestX(guest)];
     if (!(onHost < before - 5)) throw new Error(`guest mage did not move on the host: ${before} -> ${onHost}`);
     if (Math.abs(onGuest - onHost) > 10) throw new Error(`guest view is out of sync: host ${onHost}, guest ${onGuest}`);
+    // The guest's prediction of its own mage agrees with the host once the keys are released.
+    const predicted = await guest.evaluate(() => window.__glyph()?.predicted?.mages[1].x);
+    if (typeof predicted !== 'number' || Math.abs(predicted - onHost) > 10) throw new Error(`guest prediction is off: host ${onHost}, predicted ${predicted}`);
     if (errors.length) failed = `page errors: ${errors.join('; ')}`;
   } catch (e) {
     failed = String(e);
