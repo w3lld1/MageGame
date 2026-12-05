@@ -220,7 +220,8 @@ function remoteInput(net: Net): Input {
 function ownMage(net: Net, auth: Mage | undefined, t: number): Mage | undefined {
   const p = net.predicted?.mages[1];
   if (!p || !auth) return undefined;
-  const from = net.ownPrev ?? p;
+  // A jump of a whole step's worth or more (respawn) is drawn at once, not slid.
+  const from = net.ownPrev && Math.abs(net.ownPrev.x - p.x) < 10 && Math.abs(net.ownPrev.y - p.y) < 10 ? net.ownPrev : p;
   const k = Math.min(1, Math.max(0, t));
   return {
     ...p,
@@ -234,6 +235,7 @@ function ownMage(net: Net, auth: Mage | undefined, t: number): Mage | undefined 
 function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
   const net: Net = { role, link, queue: [], remote: idle(), remoteAt: 0, ack: 0, pending: [], seq: 0, unacked: [], predicted: null, ownPrev: null, offset: { x: 0, y: 0 } };
   let lastQueued = 0;
+  let predictWarned = false;
   let started = false;
   link.onMessage((raw) => {
     const m = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
@@ -267,7 +269,8 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
         net.predicted = predict(m.state, net.unacked);
       } catch (e) {
         // A snapshot the rules cannot step: draw the host's view until the next one.
-        console.warn('Glyph: cannot predict from the snapshot', e);
+        if (!predictWarned) console.warn('Glyph: cannot predict from the snapshot', e);
+        predictWarned = true;
         net.predicted = null;
       }
       const after = net.predicted?.mages[1];

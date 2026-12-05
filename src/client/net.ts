@@ -122,8 +122,9 @@ export interface Queued {
   input: Input;
 }
 
-/** Host: past this many waiting guest inputs the oldest are merged, so a burst does not leave the guest lagging. */
-export const MAX_QUEUE = 4;
+/** Host: past this many waiting guest inputs the oldest are merged. Late inputs are queued, not dropped, so without
+ * a small cap every network hiccup would add a step of delay for good. */
+export const MAX_QUEUE = 2;
 
 const orPresses = (a: Input, b: Input): Input => ({
   ...b, jump: a.jump || b.jump, dash: a.dash || b.dash, cast: [a.cast[0] || b.cast[0], a.cast[1] || b.cast[1], a.cast[2] || b.cast[2], a.cast[3] || b.cast[3]],
