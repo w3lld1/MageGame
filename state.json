@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m1",
   "head": "b4bc4603729b4d6a6eb0e6e067d95ab92d6b7e13fb42c57cb02151b5179ed941",
-  "next": 2,
+  "next": 3,
   "builds": 0,
-  "active": null,
+  "active": {
+    "n": 2,
+    "id": "m1-room-spec",
+    "kind": "spec",
+    "branch": "slice/m1-2",
+    "base": "b4bc4603729b4d6a6eb0e6e067d95ab92d6b7e13fb42c57cb02151b5179ed941",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m1-room": "approved"
   },
