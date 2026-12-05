@@ -4,6 +4,7 @@ import { DT } from '../rules/data.ts';
 import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
 import { PRESETS, type Build } from '../rules/spell.ts';
 import { Sound, hitStopFor } from './audio.ts';
+import { addEvents, newStats, statRows, type MatchStats } from './stats.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
@@ -72,6 +73,8 @@ interface Battle {
   snapAt: number;
   /** What the last frame drew. */
   shown: State | null;
+  /** Casts and damage for the after-match screen. */
+  stats: MatchStats;
 }
 
 let battle: Battle | null = null;
@@ -121,6 +124,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
     snapAt: 0,
     shown: null,
     hitStop: 0,
+    stats: newStats(),
   };
   battle.scene.p2Keyboard = mode === 'hotseat';
   keys.clearPressed();
@@ -299,6 +303,7 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       battle.snapAt = performance.now();
       snapshot(net.pred, m.state, cleanSeq(m.ack), battle.shown?.mages[1]);
       battle.fx.consume(m.events, m.state);
+      addEvents(battle.stats, m.events);
       sound.play(m.events);
     }
   });
@@ -357,6 +362,7 @@ function showAfterMatch(b: Battle): void {
   overlay.classList.remove('hidden');
   overlay.innerHTML = `
     <div class="panel after">
+      ${statsTable(b)}
       <div class="buttons">
         <button id="again" class="big">Реванш</button>
         <button id="change" class="big">Сменить билд</button>
@@ -365,6 +371,12 @@ function showAfterMatch(b: Battle): void {
   overlay.querySelector('#again')?.addEventListener('click', () => rematch(b));
   if (b.net?.role === 'guest') overlay.querySelector('#again')?.replaceWith(Object.assign(document.createElement('p'), { textContent: 'Реванш запускает хозяин комнаты.' }));
   overlay.querySelector('#change')?.addEventListener('click', showMenu);
+}
+
+/** Rounds won, casts and damage taken by source, one column per mage. */
+function statsTable(b: Battle): string {
+  const cells = (r: (string | number)[], tag: string): string => `<tr>${r.map((x) => `<${tag}>${esc(String(x)).replace(/^ +/, '&nbsp; ')}</${tag}>`).join('')}</tr>`;
+  return `<table class="stats">${cells(['', ...b.labels], 'th')}${statRows(b.stats, b.state.wins).map((r) => cells(r, 'td')).join('')}</table>`;
 }
 
 function rematch(b: Battle): void {
@@ -432,6 +444,7 @@ function tick(now: number): void {
         b.prev = positions(b.state);
         const ev = step(b.state, inputs(b));
         b.fx.consume(ev, b.state);
+        addEvents(b.stats, ev);
         if (b.mode !== 'demo') sound.play(ev);
         // Hit-stop: the world holds still for a moment on a heavy hit or a kill. Local games only: online the host
         // must keep its steady pace, and the demo has no one to feel it.

@@ -42,3 +42,4 @@ code { color: var(--acc); font-size: 15px; }
 table { border-collapse: collapse; margin: 10px 0; } td, th { border-bottom: 1px solid #1d2233; padding: 5px 12px; text-align: left; }
 th { color: var(--acc); font-weight: normal; }
 .after { max-width: 420px; margin-top: 340px; background: rgba(8, 10, 16, .75); }
+.stats { width: 100%; } .stats td + td, .stats th + th { text-align: right; }
