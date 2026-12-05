@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m1",
   "head": "6783c7af27cdda34ab7abc470884a1ea79fb907f2ddf50307903239cb1b37818",
-  "next": 4,
+  "next": 5,
   "builds": 0,
-  "active": null,
+  "active": {
+    "n": 4,
+    "id": "m1-room-lobby",
+    "kind": "build",
+    "branch": "slice/m1-4",
+    "base": "6783c7af27cdda34ab7abc470884a1ea79fb907f2ddf50307903239cb1b37818",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m1-room": "approved"
   },
