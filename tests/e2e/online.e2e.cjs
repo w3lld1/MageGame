@@ -46,6 +46,8 @@ const { chromium } = require('playwright');
     const guestX = (page) => page.evaluate(() => window.__glyph()?.state.mages[1].x);
     await host.waitForFunction(() => window.__glyph()?.state.phase === 'fight', null, { timeout: 10000 });
     const before = await guestX(host);
+    const arenas = [await host.evaluate(() => window.__glyph().state.arena), await guest.evaluate(() => window.__glyph().state.arena)];
+    if (arenas[0] !== arenas[1]) throw new Error(`host and guest play different arenas: ${arenas}`);
     await guest.mouse.move(100, 300);
     await guest.keyboard.down('KeyA');
     await guest.waitForTimeout(400);
