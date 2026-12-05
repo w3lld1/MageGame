@@ -32,6 +32,11 @@ export interface Room {
   input(seat: Seat, raw: unknown): void;
   /** One rules step; a snapshot after an even tick, else null. Keeps stepping after `over` (only the tick grows). */
   tick(): Snapshot | null;
+  /**
+   * A player left. Alone before a fight: the room goes. In the first intro: the fight is called off and the one who
+   * stays takes seat 0 (the caller renumbers that connection). Mid-match: the other wins. After the match: the result
+   * stands, and the room goes once both seats have left. A repeated leave does nothing.
+   */
   leave(seat: Seat): void;
   state(): State | null;
 }
@@ -78,6 +83,7 @@ function createRoom(code: string, arena: number, first: Build, close: () => void
   const lastQueued: [number, number] = [0, 0];
   const ack: [number, number] = [0, 0];
   const events: GameEvent[] = [];
+  const gone = new Set<Seat>();
   return {
     code,
     arena,
@@ -103,13 +109,23 @@ function createRoom(code: string, arena: number, first: Build, close: () => void
       return game.tick % 2 === 0 ? { state: structuredClone(game), events: events.splice(0), ack: [...ack] } : null;
     },
     leave(seat) {
-      if (seat !== 0 && seat !== 1 || seat >= builds.length) return;
-      if (!game) return close();
-      if (game.matchWinner !== null || game.matchOver) return; // the result stands
+      if ((seat !== 0 && seat !== 1) || seat >= builds.length || gone.has(seat)) return;
+      if (!game) {
+        builds.length = 0;
+        close();
+        return;
+      }
+      gone.add(seat);
+      if (game.matchWinner !== null || game.matchOver) {
+        // The result stands; the room goes once both players are gone.
+        if (gone.size === 2) close();
+        return;
+      }
       if (game.round === 1 && game.phase === 'intro') {
         // The fight is called off: the one who stays takes seat 0 and waits for a new second player.
         builds.splice(seat, 1);
         game = null;
+        gone.clear();
         for (const i of [0, 1] as const) {
           queue[i] = [];
           last[i] = idle();
@@ -123,6 +139,7 @@ function createRoom(code: string, arena: number, first: Build, close: () => void
       game.matchOver = true;
       game.phase = 'over';
       game.phaseT = 0;
+      events.push({ type: 'match', winner: game.matchWinner }); // as step() does when a match ends
     },
     state: () => (game ? structuredClone(game) : null),
     full: () => builds.length === 2,
@@ -144,7 +161,10 @@ export function createLobby(makeCode: () => string = newCode): Lobby {
       for (let i = 0; i < 100; i++) {
         const code = makeCode();
         if (rooms.has(code)) continue;
-        rooms.set(code, createRoom(code, arena, build, () => rooms.delete(code)));
+        const room: ServerRoom = createRoom(code, arena, build, () => {
+          if (rooms.get(code) === room) rooms.delete(code); // a stale handle must not delete a newer room
+        });
+        rooms.set(code, room);
         return { ok: true, code, seat: 0 };
       }
       throw new Error('createLobby: no free room code after 100 tries');

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { newRoomCode } from '../src/client/net.ts';
+import { createBot } from '../src/bot/bot.ts';
 import { createLobby } from '../src/server/room.ts';
 import { PRESETS } from '../src/rules/spell.ts';
-import { createGame, step, NO_INPUT, type GameEvent, type Input } from '../src/rules/sim.ts';
+import { createGame, step, NO_INPUT, type GameEvent, type Input, type State } from '../src/rules/sim.ts';
 
 describe('room lobby', () => {
   it('draws a new code when the made one is taken', () => {
@@ -133,21 +134,66 @@ describe('room leave', () => {
     lobby.join('r', PRESETS[1]);
     return { lobby, room: lobby.room('r')! };
   };
-
-  it('ends the match for the other one when a player leaves in the intro of round 2', () => {
-    const { room } = duel();
-    // Seat 1 stands still under seat 0's shots until round 2 starts.
-    let seq = 0;
-    for (let i = 0; i < 20000 && room.state()!.round < 2; i++) {
-      room.input(0, { seq: ++seq, input: { ...NO_INPUT, cast: [i % 20 === 0, false, false, false], aimX: 1, aimY: 0 } });
+  /** A bot plays seat 0 against a seat 1 that stands still, until `done` says stop. */
+  const playUntil = (room: ReturnType<typeof duel>['room'], done: (s: State) => boolean) => {
+    const bot = createBot(0, { skill: 0.9, seed: 1 });
+    for (let i = 0, seq = 0; i < 20000 && !done(room.state()!); i++) {
+      room.input(0, { seq: ++seq, input: bot.think(room.state()!) });
       room.tick();
     }
-    const st = room.state()!;
-    expect(st.round).toBe(2);
+    return room.state()!;
+  };
+  const stays = (room: ReturnType<typeof duel>['room'], st: State) => {
+    for (let i = 0; i < 4; i++) room.tick();
+    const after = room.state()!;
+    expect(after.matchWinner).toBe(st.matchWinner);
+    expect(after.matchOver).toBe(st.matchOver);
+    expect(after.wins).toEqual(st.wins);
+    expect(room.status()).toBe('over');
+  };
+
+  it('gives the match to the other one on a leave in the intro of round 2', () => {
+    const { room } = duel();
+    const st = playUntil(room, (s) => s.round === 2);
     expect(st.phase).toBe('intro');
     room.leave(1);
-    expect(room.status()).toBe('over');
-    expect(room.state()?.matchWinner).toBe(0);
+    const end = room.state()!;
+    expect(end.matchWinner).toBe(0);
+    expect(end.matchOver).toBe(true);
+    expect(end.wins).toEqual(st.wins);
+    stays(room, end);
+  });
+
+  it('gives the match to the other one on a leave in the outro of a round that does not decide it', () => {
+    const { room } = duel();
+    const st = playUntil(room, (s) => s.phase === 'outro');
+    expect(st.matchWinner).toBeNull();
+    room.leave(0);
+    const s = room.tick() ?? room.tick();
+    expect(s?.state.matchWinner).toBe(1);
+    expect(s?.state.matchOver).toBe(true);
+    expect(s?.events).toContainEqual({ type: 'match', winner: 1 });
+    stays(room, room.state()!);
+  });
+
+  it('keeps the result on a leave in the outro of the last round', () => {
+    const { room } = duel();
+    const st = playUntil(room, (s) => s.matchWinner !== null);
+    expect(st.phase).toBe('outro');
+    room.leave(0);
+    expect(room.state()).toEqual(st);
+    for (let i = 0; i < 200 && room.state()!.phase !== 'over'; i++) room.tick();
+    stays(room, st);
+  });
+
+  it('closes a finished room once both players have left', () => {
+    const { lobby, room } = duel();
+    playUntil(room, (s) => s.round === 2);
+    room.leave(1);
+    room.leave(1);
+    expect(lobby.room('r')).toBe(room);
+    room.leave(0);
+    expect(lobby.room('r')).toBeNull();
   });
 
   it('does nothing on a second leave of the same seat or on a seat nobody holds', () => {
@@ -155,24 +201,43 @@ describe('room leave', () => {
     room.tick();
     room.leave(1);
     room.leave(1);
+    room.leave(2 as 0);
     expect(room.status()).toBe('waiting');
     expect(lobby.room('r')).toBe(room);
     expect(lobby.join('r', PRESETS[2]).ok).toBe(true);
     expect(room.status()).toBe('fight');
   });
 
+  it('deletes a reopened room when the one who stayed leaves too', () => {
+    const { lobby, room } = duel();
+    room.leave(0);
+    room.leave(0);
+    expect(lobby.room('r')).toBeNull();
+  });
+
+  it('lets a stale handle delete no newer room with the same code', () => {
+    const lobby = createLobby(() => 'r');
+    lobby.create(PRESETS[0], 0);
+    const old = lobby.room('r')!;
+    old.leave(0);
+    lobby.create(PRESETS[1], 0);
+    const fresh = lobby.room('r');
+    old.leave(0);
+    expect(lobby.room('r')).toBe(fresh);
+  });
+
   it('starts the next fight clean after a leave in the intro', () => {
     const { lobby, room } = duel();
-    room.input(0, { seq: 7, input: { mx: 1 } });
     room.tick();
-    room.leave(0);
+    room.input(0, { seq: 7, input: { mx: 1 } });
+    room.leave(1);
     expect(room.state()).toBeNull();
     room.input(0, { seq: 1, input: {} });
     lobby.join('r', PRESETS[2]);
     const s = room.tick() ?? room.tick();
     expect(s?.state.tick).toBe(2);
     expect(s?.ack).toEqual([0, 0]);
-    const local = createGame([PRESETS[1], PRESETS[2]], 0);
+    const local = createGame([PRESETS[0], PRESETS[2]], 0);
     expect(s?.events).toEqual([...step(local, [NO_INPUT, NO_INPUT]), ...step(local, [NO_INPUT, NO_INPUT])]);
     expect(s?.state.mages[0].prev.mx).toBe(0);
     room.input(0, { seq: 1, input: {} });
