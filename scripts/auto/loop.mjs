@@ -214,13 +214,13 @@ function connect({ repo = '.', remote = 'origin', policy: main = 'main', tag }) 
    * compare with and takes the branch as it finds it.
    */
   const stranger = (commit) => {
-    // Only a mark that is not there means a new clone: a broken one or a git that failed must not trust the state.
+    // Only a mark that is not there means a new clone: a malformed one or a git that failed must not trust the state.
     const r = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', seen], { encoding: 'utf8' });
-    if (r.status === 1 && !r.error && !r.stderr.trim()) {
+    if (r.status === 1 && !r.error && !(r.stderr ?? '').trim()) {
       accept(commit);
       return null;
     }
-    if (r.status !== 0) return `cannot read ${seen}: ${r.stderr.trim() || r.error?.message || 'git was killed'}. Fix or delete it in this clone, then run tick again`;
+    if (r.status !== 0) return `cannot read ${seen}: ${(r.stderr ?? '').trim() || r.error?.message || 'git was killed'}. Fix or delete it in this clone, then run tick again`;
     const last = r.stdout.trim();
     return last === commit ? null : `auto-state/${tag} is at ${commit}, this clone left it at ${last}: someone else wrote the loop's state. On the owner's yes, \`record adopt\` accepts it`;
   };

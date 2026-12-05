@@ -165,7 +165,7 @@ function manifestProblems(repo, base, head, changed) {
   // A git that fails is infra_error: read as "no file", two failures would compare equal and let the slice through.
   const show = (sha, path) => {
     try {
-      return git(repo, ['ls-tree', '--name-only', '-z', sha, '--', path]).split('\0')[0] === path ? git(repo, ['show', `${sha}:${path}`]) : null;
+      return git(repo, ['ls-tree', '--full-name', '--name-only', '-z', sha, '--', path]).split('\0')[0] === path ? git(repo, ['show', `${sha}:${path}`]) : null;
     } catch (err) {
       throw new Infra(`git could not read ${path} at ${sha.slice(0, 7)}: ${err.message}`);
     }
@@ -186,7 +186,7 @@ function manifestProblems(repo, base, head, changed) {
 }
 
 /**
- * A project command in `cwd`, in its own process group: { ok, timedOut, died, unstarted, tail }. When it ends, by itself or by
+ * A project command in `cwd`, in its own process group: { ok, timedOut, died, outside, unstarted, tail }. When it ends, by itself or by
  * the time limit, the whole group is killed, so a server it started does not outlive the check. `died`: it never
  * started (`unstarted`), or a signal other than our time limit ended it. Output is kept only as a tail for the report.
  */
@@ -234,10 +234,12 @@ function run(cmd, cwd, minutes) {
         child.stderr.destroy();
       }, 2000).unref();
     });
-    child.on('close', (code) => {
+    child.on('close', (code, signal) => {
       clearTimeout(timer);
       // The shell reports a child that a signal killed as 128 + the signal's number.
-      done({ ok: code === 0, timedOut, died: !timedOut && (code === null || (code > 128 && code < 193)), tail });
+      const died = !timedOut && (code === null || (code > 128 && code < 193));
+      // SIGKILL comes from outside (the OOM killer, the host); other signals are mostly the command crashing itself.
+      done({ ok: code === 0, timedOut, died, outside: died && (signal === 'SIGKILL' || code === 137), tail });
     });
   });
 }
@@ -256,6 +258,7 @@ async function evaluate(repo, sha, policy, side) {
   const killed = (name, r) => new Infra(`commands.${name} was killed or could not start at the ${side} ${sha.slice(0, 7)}`, r.tail);
   // At the head a failed install, a timeout or a kill may be the network or the machine: one more try before it is
   // the slice's. At the base it is infra_error at once, and a command that could not start is never the slice's.
+  const retried = [];
   const attempt = async (name, minutes, before = () => {}) => {
     before();
     const r = await run(policy.commands[name], dir, minutes);
@@ -263,12 +266,14 @@ async function evaluate(repo, sha, policy, side) {
     const transient = r.died || r.timedOut || (name === 'install' && !r.ok);
     if (side !== 'head' || !transient) return r;
     before(); // what the first try left, a report above all, must not be read as the second's
+    retried.push(name); // in the report: a slice that passes only on the second try may be flaky
     const again = await run(policy.commands[name], dir, minutes);
-    if (again.unstarted) throw killed(name, again);
+    if (again.unstarted || again.outside) throw killed(name, again);
     return again;
   };
   const tests = git(repo, ['ls-tree', '-r', '--name-only', sha, '--', policy.acceptanceDir]).trim() !== '';
   const checks = {};
+  const done = (out) => (retried.length ? { ...out, checks: { ...out.checks, retried: retried.join(', ') } } : out);
   const dir = mkdtempSync(join(tmpdir(), 'auto-judge-'));
   try {
     git(repo, ['worktree', 'add', '--detach', '--quiet', dir, sha]);
@@ -280,10 +285,10 @@ async function evaluate(repo, sha, policy, side) {
       }
       const r = await attempt(name, minutes);
       if (name !== 'install') checks[name] = r.ok ? 'ok' : r.timedOut ? 'timeout' : r.died ? 'killed' : 'failed';
-      if (r.died) return { ...fail(`killed:${name}`, r.tail), checks };
-      if (!r.ok) return { ...fail(name === 'install' ? 'install_failed' : `checklist_failed:${name}`, r.tail), checks };
+      if (r.died) return done({ ...fail(`killed:${name}`, r.tail), checks });
+      if (!r.ok) return done({ ...fail(name === 'install' ? 'install_failed' : `checklist_failed:${name}`, r.tail), checks });
     }
-    if (!tests) return { scenarios: new Map(), checks }; // a project before its first spec
+    if (!tests) return done({ scenarios: new Map(), checks }); // a project before its first spec
     const report = join(dir, policy.acceptanceReport);
     const clear = () => {
       try {
@@ -300,8 +305,8 @@ async function evaluate(repo, sha, policy, side) {
       if (!err.unusable) throw err;
       return { ...fail('acceptance_report_path_unusable', err.message), checks };
     }
-    if (r.died) return { ...fail('killed:acceptance', r.tail), checks };
-    if (r.timedOut) return { ...fail('acceptance_timeout', r.tail), checks };
+    if (r.died) return done({ ...fail('killed:acceptance', r.tail), checks });
+    if (r.timedOut) return done({ ...fail('acceptance_timeout', r.tail), checks });
     let scenarios;
     let problem;
     try {
@@ -315,8 +320,8 @@ async function evaluate(repo, sha, policy, side) {
     }
     if (problem) return { ...fail(problem, r.tail), checks };
     // A red exit with no red scenario: the runner failed outside the tests (an unhandled error, a broken hook).
-    if (!r.ok && ![...scenarios.values()].some((s) => s === 'fail' || s === 'error')) return { ...fail('acceptance_failed_without_a_failed_scenario', r.tail), checks };
-    return { scenarios, checks };
+    if (!r.ok && ![...scenarios.values()].some((s) => s === 'fail' || s === 'error')) return done({ ...fail('acceptance_failed_without_a_failed_scenario', r.tail), checks });
+    return done({ scenarios, checks });
   } finally {
     // The cleanup must never replace the verdict: a folder that stays behind is only a warning.
     spawnSync('git', ['-C', repo, 'worktree', 'remove', '--force', dir]);
