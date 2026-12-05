@@ -1,7 +1,7 @@
 // A simple bot that plays any build through the same Input as a human.
 // It reads the State, never the internals of the rules, so it runs the same in the browser and the balance tool.
 import { DT, MOD_FX, PROJECTILE, SHIELD, ZONE } from '../rules/data.ts';
-import { mageCenter, type Input, type State } from '../rules/sim.ts';
+import { lineClear, mageCenter, type Input, type State } from '../rules/sim.ts';
 import { spellCost } from '../rules/spell.ts';
 
 /** Deterministic pseudo-random numbers (mulberry32). */
@@ -90,7 +90,8 @@ export function createBot(id: number, opts: BotOptions): Bot {
 
       // Dodge: dash away from a projectile about to hit, or up out of the lava.
       reactT -= DT;
-      const threat = s.projectiles.find((p) => p.owner !== id && Math.hypot(p.x - c.x, p.y - c.y) < 18 && (p.vx * (c.x - p.x) + p.vy * (c.y - p.y)) > 0);
+      // Its own shots count once they have bounced: they can hit it then.
+      const threat = s.projectiles.find((p) => (p.owner !== id || (p.bounced > 0 && p.age > 0.25)) && Math.hypot(p.x - c.x, p.y - c.y) < 18 && (p.vx * (c.x - p.x) + p.vy * (c.y - p.y)) > 0);
       if (me.dashCharges > 0 && reactT <= 0 && (lavaClose && me.y > s.lavaY - 4 || (threat && rand() < 0.08 * opts.skill + 0.02))) {
         input.dash = true;
         input.aimX = c.x + (lavaClose ? 0 : -Math.sign(dx) * 10);
@@ -113,8 +114,10 @@ export function createBot(id: number, opts: BotOptions): Bot {
         let score = 0;
         let x: number | undefined;
         let y: number | undefined;
-        if (sp.form === 'projectile') score = dist < 150 ? 1 : 0.3;
-        else if (sp.form === 'beam') score = dist < 140 ? 1.2 : 0.2;
+        // A shot or beam into a wall or block on the way would bounce back or stop there.
+        const clear = lineClear(s, c.x, c.y, input.aimX, input.aimY);
+        if (sp.form === 'projectile') score = !clear ? 0 : dist < 150 ? 1 : 0.3;
+        else if (sp.form === 'beam') score = !clear ? 0 : dist < 140 ? 1.2 : 0.2;
         else if (sp.form === 'zone') { score = dist < 95 ? 0.9 : 0.1; x = f.x + foe.vx * 0.4; y = f.y; }
         else if (sp.form === 'shield') score = threat && Math.hypot(threat.x - c.x, threat.y - c.y) < SHIELD.radius + 6 ? 3 : 0;
         else if (sp.form === 'block') {
@@ -139,3 +142,4 @@ export function createBot(id: number, opts: BotOptions): Bot {
     },
   };
 }
+
