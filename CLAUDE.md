@@ -74,7 +74,7 @@ npm test               # rules unit tests (vitest)
 npm run lint           # tsc --noEmit
 npm run build          # dist/ for GitHub Pages
 npm run balance -- 200 30 1   # night balance run: builds, matches per build, seed -> production/balance/
-npm run e2e            # online duel end to end: local PeerJS broker + two Chromium pages (Playwright must be installed)
+npm run e2e            # online duel end to end: local PeerJS broker + two Chromium pages (once: npx playwright install chromium); CI runs it when a PR touches the online code
 ```
 
 ## Memory
