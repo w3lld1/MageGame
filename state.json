@@ -10,8 +10,9 @@
     "kind": "build",
     "branch": "slice/m1-4",
     "base": "6783c7af27cdda34ab7abc470884a1ea79fb907f2ddf50307903239cb1b37818",
-    "status": "started",
-    "infra": 0
+    "status": "submitted",
+    "infra": 0,
+    "head": "1fa66c36542be76b6b7dc2817c7d1d7196645bbecfcc1956aba5280ea017ecdc"
   },
   "milestones": {
     "m1-room": "approved"
