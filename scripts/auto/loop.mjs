@@ -26,6 +26,7 @@
 // event. Every write is a push that fails when the branch moved meanwhile, so two watchdogs cannot both advance
 // it, and `tick` after a crash prints the same action again. A commit on either branch that this loop did not put
 // there pauses it until `adopt`. The policy comes from the remote's main only.
+import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -213,13 +214,14 @@ function connect({ repo = '.', remote = 'origin', policy: main = 'main', tag }) 
    * compare with and takes the branch as it finds it.
    */
   const stranger = (commit) => {
-    let last;
-    try {
-      last = git(repo, ['rev-parse', '--verify', '--quiet', seen]).trim();
-    } catch {
+    // Only a mark that is not there means a new clone: a malformed one or a git that failed must not trust the state.
+    const r = spawnSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', seen], { encoding: 'utf8' });
+    if (r.status === 1 && !r.error && !(r.stderr ?? '').trim()) {
       accept(commit);
       return null;
     }
+    if (r.status !== 0) return `cannot read ${seen}: ${(r.stderr ?? '').trim() || r.error?.message || 'git was killed'}. Fix or delete it in this clone, then run tick again`;
+    const last = r.stdout.trim();
     return last === commit ? null : `auto-state/${tag} is at ${commit}, this clone left it at ${last}: someone else wrote the loop's state. On the owner's yes, \`record adopt\` accepts it`;
   };
   /** One commit on auto-state/<tag>; the push fails when the branch is no longer at `parent`. */

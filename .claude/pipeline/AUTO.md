@@ -76,10 +76,16 @@ milestone's PR is merged, the next milestone starts on a new tag cut from `main`
 
 For `spec`, `build`, `deps` and `simplify` the judge runs install, the checklist (`build`, `unit`, `lint`) and the
 acceptance tests at the base first, then at the head. A scenario of the base that is missing, skipped or no longer
-green at the head is a discard; so is a report that is cut short or names two scenarios alike. The base is the
-control: a command that fails there, or that a signal killed on either side, is `infra_error`, never counted as a
-discard. It is retried up to `infraRetries` times; then the loop pauses with the iteration as it is, because the next
-slice would hit the same wall, and `record resume` has it judged again.
+green at the head is a discard; so is a report that is cut short or names two scenarios alike, a red exit of
+`acceptance` with no red scenario in its report (an error outside the tests), and, for `build`, `deps` and `simplify`,
+a new scenario that is not green (what a runner reports for such an error). The base is the control: a command that
+fails there, or that a signal killed there, is `infra_error`, never counted as a discard. At the head a failed
+install, a timeout or a kill is tried once more before it counts as the slice's; a command that cannot start is
+`infra_error` on either side, and so is a second SIGKILL at the head (the OOM killer or the host); a command that
+crashes twice in a row on another signal is the slice's. A check that passed only on its second try is named under
+`checks.retried` in the report. `infra_error` is retried up to `infraRetries` times; then the loop pauses with the iteration as it is, because the next
+slice would hit the same wall, and `record resume` has it judged again. The judge is written for POSIX (the loop runs in a Linux cloud environment): on
+Windows a process a command leaves behind is not killed, and a killed command reads as a failed one.
 
 Two discards of a slice: the loop asks for it to be split into smaller slices. A discard of one of those pieces blocks
 it and the owner decides. A discarded `simplify` slice is just skipped.
@@ -89,7 +95,12 @@ it and the owner decides. A discarded `simplify` slice is just skipped.
 The judge runs the slice's code with the watchdog's rights, and acceptance tests import the product's code. Code
 written to deceive the check can do it: write the report itself, patch the test runner while it runs. The path rules,
 the run at the base and the strict reading of the report stop a worker that cuts corners. A worker that attacks the
-check is stopped by the reviewers each `build` slice must have and by the owner's review of the milestone's PR. So keep
+check is stopped by the reviewers each `build` slice must have and by the owner's review of the milestone's PR. Two
+gaps a careless worker can also fall into: a `build` slice may delete or weaken unit tests (the judge compares only
+the acceptance scenarios), and a test that throws an error whose text matches `assertion` passes for a red one. An error outside the tests
+also stays hidden while any scenario is red. A scenario's name must not come from product data: a `build` slice that
+adds data would add a scenario, and a new scenario that is not green discards it. The
+reviewers look for both. So keep
 secrets out of the loop's environment: until the judge runs in a sandbox, they are within a slice's reach.
 
 ## A milestone in the gated mode

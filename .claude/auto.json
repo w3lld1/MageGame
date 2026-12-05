@@ -18,7 +18,7 @@
     "discardsBeforeSplit": 2,
     "infraRetries": 3,
     "simplifyEvery": 10,
-    "maxIterations": 10,
+    "maxIterations": 0,
     "commandTimeoutMinutes": 20,
     "milestonesPerWeek": 3,
     "queueTarget": 3,
