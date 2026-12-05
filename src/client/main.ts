@@ -373,17 +373,24 @@ function showAfterMatch(b: Battle): void {
   if (b.net?.role === 'guest') overlay.querySelector('#again')?.replaceWith(Object.assign(document.createElement('p'), { textContent: 'Реванш запускает хозяин комнаты.' }));
   overlay.querySelector('#change')?.addEventListener('click', showMenu);
   overlay.querySelector('#report')?.addEventListener('click', async () => {
-    const text = matchReport(b.stats, b.state.wins, b.labels, b.builds, ARENAS[b.state.arena]?.name ?? '?', b.state.matchWinner);
     const out = overlay.querySelector('#reported');
+    let text = '';
     try {
+      text = matchReport(b.stats, b.state.wins, b.labels, b.builds, ARENAS[b.state.arena]?.name ?? '?', b.state.matchWinner);
       await navigator.clipboard.writeText(text);
       if (out) out.textContent = 'Скопировано: вставь отчёт в чат';
     } catch (e) {
-      console.warn('Glyph: clipboard refused the match report', e);
-      if (out) out.textContent = `Скопируй вручную: ${text}`;
+      console.warn('Glyph: cannot copy the match report', e);
+      if (!out) return;
+      // Clipboard refused: show the text selected, ready for Ctrl+C.
+      const box = Object.assign(document.createElement('textarea'), { readOnly: true, rows: 4, value: text || 'Отчёт не собрался' });
+      box.className = 'report';
+      out.replaceChildren(box);
+      box.select();
     }
   });
 }
+
 
 /** Rounds won, casts and damage taken by source, one column per mage. */
 function statsTable(b: Battle): string {

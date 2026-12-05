@@ -42,7 +42,7 @@ describe('match stats', () => {
     addEvents(st, [{ type: 'hit', mage: 0, damage: 14.6, element: 'fire', x: 0, y: 0 }, { type: 'hit', mage: 0, damage: 0.6, element: 'lava', x: 0, y: 0 }]);
     const rows = statRows(st, ['<img src=x onerror=alert(1)>', 2]);
     expect(rows[0]).toEqual(['Раунды', 0, 2]);
-    expect(rows.find((r) => r[0] === 'Получил урона')).toEqual(['Получил урона', 15, 0]);
+    expect(rows.find((r) => r[0] === 'Получил урона')).toEqual(['Получил урона', 16, 0]); // 15 fire + 1 lava, the total is the sum of the rounded parts
     for (const r of rows) expect(r.slice(1).every((x) => Number.isInteger(x))).toBe(true);
   });
 
@@ -73,5 +73,7 @@ describe('match report', () => {
     expect(lines[2]).toContain(`Бот (Маг): ${PRESETS[2].name} ${encodeBuild(PRESETS[2])}, раунды 2, заклинаний 1`);
     expect(lines[3]).toBe('Победа: Бот (Маг)');
     expect(matchReport(st, [1, 1], ['А', 'Б'], [PRESETS[0], PRESETS[1]], 'Башни', null).split('\n')[3]).toBe('Ничья');
+    expect(matchReport(st, [2, 0], ['А', 'Б'], [PRESETS[0], PRESETS[1]], 'Башни', 0).split('\n')[3]).toBe('Победа: А');
+    expect(matchReport(st, [NaN, undefined], ['А', 'Б'], [PRESETS[0], PRESETS[1]], 'Башни', null)).toContain('раунды 0, заклинаний 0');
   });
 });
