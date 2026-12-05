@@ -13,3 +13,4 @@ project.local.yaml
 production/balance/*.md
 !production/balance/README.md
 .e2e-dist/
+.shot-dist/

@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 (async () => {
   const broker = PeerServer({ port: 9000, host: '127.0.0.1', path: '/' });
   execSync('npx vite build --outDir .e2e-dist --emptyOutDir', { env: { ...process.env, VITE_PEER_HOST: '127.0.0.1:9000' }, stdio: 'ignore' });
-  const preview = spawn('npx', ['vite', 'preview', '--outDir', '.e2e-dist', '--port', '4174', '--strictPort'], { stdio: 'ignore' });
+  const preview = spawn('npx', ['vite', 'preview', '--outDir', '.e2e-dist', '--port', '4174', '--strictPort'], { stdio: 'ignore', detached: true });
   // Wait until the preview server answers instead of a fixed sleep.
   for (let i = 0; ; i++) {
     try { if ((await fetch('http://localhost:4174/')).ok) break; } catch { /* not up yet */ }
@@ -51,7 +51,8 @@ const { chromium } = require('playwright');
     failed = String(e);
   } finally {
     await browser.close();
-    preview.kill();
+    // npx starts vite as a child: kill the whole process group, or the preview server outlives the test.
+    try { process.kill(-preview.pid); } catch { /* already gone */ }
     broker.close?.();
   }
   if (failed) { console.error(`FAIL ${failed}`); process.exit(1); }

@@ -24,12 +24,15 @@ interface Anim {
   lastX: number;
   blinkT: number;
   deadT: number;
+  /** Time left of the landing squash, and whether the mage was in the air last frame. */
+  landT: number;
+  wasAir: boolean;
 }
 
 const BG = '#06070b';
 
 export class Scene {
-  private anims: Anim[] = [0, 1].map(() => ({ runPhase: 0, lastX: 0, blinkT: 2, deadT: 0 }));
+  private anims: Anim[] = [0, 1].map(() => ({ runPhase: 0, lastX: 0, blinkT: 2, deadT: 0, landT: 0, wasAir: false }));
   private t = 0;
   private dt = 0;
   /** True when player 2 plays on the same keyboard (hotseat): the HUD then shows its keys. */
@@ -282,11 +285,12 @@ export class Scene {
       const up = m.aimY < c.y - 25 && Math.abs(m.aimX - c.x) < Math.abs(m.aimY - c.y);
       return up ? 'castUp' : 'cast';
     }
+    if (m.invulnT > 0) return 'dash';
     if (!m.grounded && m.wallDir !== 0) return 'wall';
     if (m.hovering) return 'hover';
     if (!m.grounded) return m.vy < 0 ? 'jump' : 'fall';
     if (Math.abs(m.vx) > 4) return 'run';
-    void a;
+    if (a.landT > 0) return 'land';
     return 'idle';
   }
 
@@ -302,6 +306,8 @@ export class Scene {
       a.blinkT -= this.dt;
       if (a.blinkT < -0.12) a.blinkT = 2 + Math.random() * 3;
       a.deadT = m.hp <= 0 ? a.deadT + this.dt : 0;
+      a.landT = m.grounded && a.wasAir ? 0.12 : Math.max(0, a.landT - this.dt);
+      a.wasAir = !m.grounded;
     }
     const pose = ghost >= 0 ? 'run' : this.pose(m, a);
     const frameNo = pose === 'run' ? a.runPhase : pose === 'dead' ? a.deadT * 10 : this.t * 6;

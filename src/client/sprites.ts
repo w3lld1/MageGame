@@ -44,11 +44,14 @@ const TORSOS = {
   cast: ['    /|\\vvvv/|\\__', '   / | \\vv/ |__)', '  (  |  ||  |   ', '     |==##==|   ', '     |  ||  |   '],
   up: ['    /|\\vvvv/|\\ )', '   / | \\vv/ | / ', '  (  |  ||  |   ', '     |==##==|   ', '     |  ||  |   '],
   hurt: ['  \\ /|\\vvvv/|\\ /', '   \\ | \\vv/ | / ', '     |  ||  |   ', '     |==##==|   ', '     |  ||  |   '],
+  dash: [' __/|\\vvvv/|\\   ', '(__/ | \\vv/ |\\  ', '     |  ||  | ) ', '     |==##==|   ', '     |  ||  |   '],
 };
+// Three rows of robe down to the boots, so the legs show under the hem with no gap.
 const SKIRTS = [
-  ['    /   ||   \\  ', '   /____||____\\ '],
-  ['    /   ||    \\ ', '   /____||_____\\'],
-  ['   /    ||   \\  ', '  /_____||____\\ '],
+  ['    /   ||   \\  ', '   /    ||    \\ ', '   /____||____\\ '],
+  ['    /   ||    \\ ', '   /    ||     \\', '   /____||_____\\'],
+  ['   /    ||   \\  ', '  /     ||    \\ ', '  /_____||____\\ '],
+  ['    |   ||   |  ', '    /   ||   \\  ', '   /____||____\\ '],
 ];
 const LEGS = {
   stand: ['      |  |      ', '     _|  |_     '],
@@ -66,6 +69,8 @@ const LEGS = {
   fall: ['      |  |      ', '      /  \\      '],
   hover: ['       \\/       ', '       ``       '],
   wall: ['      |  |>     ', '      |  |>     '],
+  land: ['     _\\  /_     ', '    /__  __\\    '],
+  dash: ['     \\    \\     ', '      \\_   \\_   '],
 };
 const CLOAKS = [
   ['', '', ' (', ' \\', ' |', ' /', '/ ', '\\'],
@@ -74,7 +79,7 @@ const CLOAKS = [
   ['', '', '(', '/', '\\', '/', '\\_', '/'],
 ];
 
-export type Pose = 'idle' | 'run' | 'jump' | 'fall' | 'hover' | 'cast' | 'castUp' | 'hurt' | 'wall' | 'dead';
+export type Pose = 'idle' | 'run' | 'jump' | 'fall' | 'hover' | 'cast' | 'castUp' | 'hurt' | 'wall' | 'land' | 'dash' | 'dead';
 
 export interface PoseParams {
   pose: Pose;
@@ -101,27 +106,32 @@ function stamp(out: Frame, part: Part, row: number, col = 0): void {
 export function mageFrame(p: PoseParams): Frame {
   const out: Frame = Array.from({ length: SPRITE_H }, EMPTY_ROW);
   const f = Math.max(0, Math.floor(p.frame || 0));
-  const bob = p.pose === 'idle' ? (Math.floor(f / 2) % 2) : p.pose === 'run' ? (f % 2) : 0;
-  const tip = p.pose === 'run' || p.pose === 'fall' || p.pose === 'hover' ? 1 + (Math.floor(f / 2) % 2) : (Math.floor(f / 3) % 3 === 2 ? 2 : 0);
+  // Landing squashes the whole mage one row down; idle breathes, running bobs.
+  const bob = p.pose === 'land' ? 1 : p.pose === 'idle' ? (Math.floor(f / 2) % 2) : p.pose === 'run' ? (f % 2) : 0;
+  const tip = p.pose === 'dash' ? 1 : p.pose === 'run' || p.pose === 'fall' || p.pose === 'hover' ? 1 + (Math.floor(f / 2) % 2) : (Math.floor(f / 3) % 3 === 2 ? 2 : 0);
   // Cloak flutters behind (left side when facing right).
   const cloak = CLOAKS[(Math.floor(f / 2) + (p.pose === 'run' || p.pose === 'hover' ? 1 : 0)) % CLOAKS.length];
-  stamp(out, { rows: cloak, role: 'cloak' }, 10 + bob, 1);
+  // The cloak and robe end at row 17 whatever the bob, so they never cover the boots.
+  stamp(out, { rows: bob ? cloak.slice(0, -1) : cloak, role: 'cloak' }, 10 + bob, 1);
   stamp(out, { rows: HAT_TIPS[tip], role: 'hat' }, 0 + bob);
   stamp(out, { rows: HAT_BODY, role: 'hat', special: { '*': 'accent', '.': 'accent' } }, 3 + bob);
   const head = p.pose === 'hurt' || p.pose === 'dead' ? HEADS.hurt : p.pose === 'cast' || p.pose === 'castUp' ? HEADS.cast : p.blink ? HEADS.blink : HEADS.normal;
   stamp(out, { rows: head, role: 'skin', special: { o: 'eye', O: 'eye', x: 'eye', '-': 'eye', v: 'beard', V: 'beard', '~': 'beard' } }, 7 + bob);
-  const torso = p.pose === 'cast' ? TORSOS.cast : p.pose === 'castUp' ? TORSOS.up : p.pose === 'hurt' ? TORSOS.hurt : TORSOS.idle;
+  const torso = p.pose === 'cast' ? TORSOS.cast : p.pose === 'castUp' ? TORSOS.up : p.pose === 'hurt' ? TORSOS.hurt : p.pose === 'dash' ? TORSOS.dash : TORSOS.idle;
   stamp(out, { rows: torso, role: 'robe', special: { v: 'beard', '=': 'trim', '#': 'accent', '(': 'skin', ')': 'skin', _: 'skin' } }, 10 + bob);
-  const skirt = SKIRTS[p.pose === 'run' ? Math.floor(f / 2) % 3 : p.pose === 'hover' ? 2 : 0];
-  stamp(out, { rows: skirt, role: 'robe', special: { _: 'trim' } }, 15 + bob);
+  const skirt = SKIRTS[p.pose === 'run' ? Math.floor(f / 2) % 3 : p.pose === 'hover' || p.pose === 'dash' ? 2 : p.pose === 'jump' ? 3 : 0];
+  stamp(out, { rows: bob ? [skirt[0], skirt[2]] : skirt, role: 'robe', special: { _: 'trim' } }, 15 + bob);
   let legs: string[];
   if (p.pose === 'run') legs = LEGS.run[f % LEGS.run.length];
   else if (p.pose === 'jump') legs = LEGS.jump;
   else if (p.pose === 'fall') legs = LEGS.fall;
   else if (p.pose === 'hover') legs = LEGS.hover;
   else if (p.pose === 'wall') legs = LEGS.wall;
+  else if (p.pose === 'land') legs = LEGS.land;
+  else if (p.pose === 'dash') legs = LEGS.dash;
   else legs = LEGS.stand;
-  stamp(out, { rows: legs, role: 'boot', special: { '`': 'glow' } }, 18 - (bob && p.pose === 'idle' ? 0 : 0));
+  // Boots stay on the ground row; the robe hem (row 17 + bob) covers the top of the legs when the body bobs.
+  stamp(out, { rows: legs, role: 'boot', special: { '`': 'glow' } }, 18);
   if (p.pose === 'dead') return collapse(out, f);
   return out;
 }
