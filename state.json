@@ -5,7 +5,17 @@
   "next": 1,
   "builds": 0,
   "active": null,
-  "milestones": {},
-  "queue": [],
+  "milestones": {
+    "m1-room": "proposed"
+  },
+  "queue": [
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m1-room-prd",
+      "kind": "prd",
+      "milestone": "m1-room"
+    }
+  ],
   "paused": null
 }
