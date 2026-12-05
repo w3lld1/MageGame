@@ -4,7 +4,7 @@ import { DT } from '../rules/data.ts';
 import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
 import { PRESETS, decodeBuild, type Build } from '../rules/spell.ts';
 import { Sound, hitStopFor } from './audio.ts';
-import { addEvents, newStats, statRows, type MatchStats } from './stats.ts';
+import { addEvents, matchReport, newStats, statRows, type MatchStats } from './stats.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
@@ -367,10 +367,22 @@ function showAfterMatch(b: Battle): void {
         <button id="again" class="big">Реванш</button>
         <button id="change" class="big">Сменить билд</button>
       </div>
+      <button id="report">Скопировать отчёт о матче</button> <span id="reported" class="msg"></span>
     </div>`;
   overlay.querySelector('#again')?.addEventListener('click', () => rematch(b));
   if (b.net?.role === 'guest') overlay.querySelector('#again')?.replaceWith(Object.assign(document.createElement('p'), { textContent: 'Реванш запускает хозяин комнаты.' }));
   overlay.querySelector('#change')?.addEventListener('click', showMenu);
+  overlay.querySelector('#report')?.addEventListener('click', async () => {
+    const text = matchReport(b.stats, b.state.wins, b.labels, b.builds, ARENAS[b.state.arena]?.name ?? '?', b.state.matchWinner);
+    const out = overlay.querySelector('#reported');
+    try {
+      await navigator.clipboard.writeText(text);
+      if (out) out.textContent = 'Скопировано: вставь отчёт в чат';
+    } catch (e) {
+      console.warn('Glyph: clipboard refused the match report', e);
+      if (out) out.textContent = `Скопируй вручную: ${text}`;
+    }
+  });
 }
 
 /** Rounds won, casts and damage taken by source, one column per mage. */

@@ -1,5 +1,5 @@
 // Numbers for the after-match screen, gathered from the events every client already receives (the guest too).
-import { NAMES } from '../rules/spell.ts';
+import { NAMES, encodeBuild, type Build } from '../rules/spell.ts';
 import type { GameEvent } from '../rules/sim.ts';
 
 export type Source = Extract<GameEvent, { type: 'hit' }>['element'];
@@ -39,4 +39,16 @@ export function statRows(st: MatchStats, wins: readonly unknown[]): [string, num
     ...(['fire', 'ice', 'lightning'] as const).map((k): [string, number, number] => [`  ${NAMES.element[k]}`, count(st.taken[0][k]), count(st.taken[1][k])]),
     ['  Лава', count(st.taken[0].lava), count(st.taken[1].lava)],
   ];
+}
+
+/** A plain-text match summary to paste into a chat after a playtest: builds with their codes, numbers, the winner. */
+export function matchReport(st: MatchStats, wins: readonly unknown[], labels: readonly [string, string], builds: readonly [Build, Build],
+  arena: string, winner: number | null): string {
+  const line = (i: 0 | 1): string => {
+    const t = st.taken[i];
+    const total = count(t.fire + t.ice + t.lightning + t.lava);
+    return `${labels[i]}: ${builds[i].name} ${encodeBuild(builds[i])}, раунды ${count(wins[i])}, заклинаний ${st.casts[i]}, ` +
+      `получил урона ${total} (огонь ${count(t.fire)}, лёд ${count(t.ice)}, молния ${count(t.lightning)}, лава ${count(t.lava)})`;
+  };
+  return [`Глиф, матч на арене ${arena}`, line(0), line(1), winner === 0 || winner === 1 ? `Победа: ${labels[winner]}` : 'Ничья'].join('\n');
 }
