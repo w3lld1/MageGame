@@ -10,9 +10,12 @@
     "kind": "plan",
     "branch": "slice/m1-3",
     "base": "a40b7eb1d099f0f120737f80fbacb2770653417717e101a505b90f9823b43bfc",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "6783c7af27cdda34ab7abc470884a1ea79fb907f2ddf50307903239cb1b37818"
+    "head": "6783c7af27cdda34ab7abc470884a1ea79fb907f2ddf50307903239cb1b37818",
+    "report": {
+      "reasons": []
+    }
   },
   "milestones": {
     "m1-room": "approved"
