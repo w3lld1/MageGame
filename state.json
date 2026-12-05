@@ -22,6 +22,13 @@
       "id": "m1-room-spec",
       "kind": "spec",
       "milestone": "m1-room"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m1-room-plan",
+      "kind": "plan",
+      "milestone": "m1-room"
     }
   ],
   "paused": null
