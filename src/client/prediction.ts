@@ -2,7 +2,8 @@
 // snapshot plus the inputs the host has not stepped yet, so its mage answers the keys at once. Hits, health and mana
 // stay the host's. Pure: no DOM, no network; main.ts feeds it inputs and snapshots.
 import { step, type Input, type Mage, type State } from '../rules/sim.ts';
-import { predict, unconfirmed, type Queued } from './net.ts';
+import type { Queued } from '../rules/clean.ts';
+import { predict, unconfirmed } from './net.ts';
 
 /** Over this many unconfirmed inputs (one second) the guest stops predicting and draws the host's view; the inputs
  * still in flight are forgotten, and prediction starts again from the next snapshot. */

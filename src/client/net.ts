@@ -5,8 +5,8 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import { NO_INPUT, step, type GameEvent, type Input, type State } from '../rules/sim.ts';
 import { ARENAS } from '../rules/arena.ts';
-import { ARENA } from '../rules/data.ts';
-import { validateBuild, type Build } from '../rules/spell.ts';
+import type { Build } from '../rules/spell.ts';
+import type { Queued } from '../rules/clean.ts';
 
 /** Raised whenever the messages change, so peers on different builds refuse each other with a clear message. */
 export const PROTOCOL = 3;
@@ -19,34 +19,6 @@ export type NetMessage =
   | { t: 'snap'; state: State; events: GameEvent[]; ack: number };
 
 const PREFIX = 'glyph-duel-';
-
-const num = (v: unknown, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
-
-/** The input number from a peer message: a positive safe integer, or 0 for anything else. */
-export function cleanSeq(raw: unknown): number {
-  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
-}
-
-/** The peer is not trusted: an input is rebuilt field by field, out-of-range numbers are clamped. */
-export function cleanInput(raw: unknown): Input {
-  const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  const cast = Array.isArray(r.cast) ? r.cast : [];
-  return {
-    mx: num(r.mx, -1, 1),
-    jump: r.jump === true,
-    dash: r.dash === true,
-    aimX: num(r.aimX, -ARENA.w, 2 * ARENA.w),
-    aimY: num(r.aimY, -ARENA.h, 2 * ARENA.h),
-    cast: [cast[0] === true, cast[1] === true, cast[2] === true, cast[3] === true],
-  };
-}
-
-/** A build sent by the peer, or null when it breaks the rules (over budget, unknown parts). */
-export function cleanBuild(raw: unknown): Build | null {
-  if (validateBuild(raw).length) return null;
-  const b = raw as Build;
-  return { name: b.name.slice(0, 24), movement: b.movement, spells: b.spells.map((s) => ({ form: s.form, element: s.element, mods: [...s.mods] })) };
-}
 
 /** The signalling broker: the public PeerJS cloud unless the build sets VITE_PEER_HOST (local tests use their own). */
 function brokerOptions(): PeerOptions {
@@ -120,31 +92,6 @@ export interface Room {
   link: Promise<Link>;
   /** Stops waiting and frees the room code. */
   cancel(): void;
-}
-
-export interface Queued {
-  seq: number;
-  input: Input;
-}
-
-/** Host: past this many waiting guest inputs the oldest are merged. Late inputs are queued, not dropped, so without
- * a small cap every network hiccup would add a step of delay for good. */
-export const MAX_QUEUE = 2;
-
-const orPresses = (a: Input, b: Input): Input => ({
-  ...b, jump: a.jump || b.jump, dash: a.dash || b.dash, cast: [a.cast[0] || b.cast[0], a.cast[1] || b.cast[1], a.cast[2] || b.cast[2], a.cast[3] || b.cast[3]],
-});
-
-/** Host: the guest input for one rules step, one queued input per step so the host steps what the guest predicted.
- * `seq` is what the snapshot acknowledges; null when the queue was empty and the last input is held again (presses
- * only fire on a change, so holding repeats nothing). Changes `queue`. */
-export function takeInput(queue: Queued[], last: Input): { input: Input; seq: number | null } {
-  while (queue.length > MAX_QUEUE) {
-    const old = queue.shift() as Queued;
-    queue[0] = { seq: queue[0].seq, input: orPresses(old.input, queue[0].input) };
-  }
-  const next = queue.shift();
-  return next ? { input: next.input, seq: next.seq } : { input: last, seq: null };
 }
 
 /** Guest: the inputs the host has not stepped yet, after a snapshot that acknowledges `ack`. */

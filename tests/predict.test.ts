@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_QUEUE, cleanSeq, predict, takeInput, unconfirmed, type Queued } from '../src/client/net.ts';
+import { MAX_QUEUE, cleanSeq, takeInput, type Queued } from '../src/rules/clean.ts';
+import { predict, unconfirmed } from '../src/client/net.ts';
 import { DT, ROUND } from '../src/rules/data.ts';
 import { NO_INPUT, createGame, step, type Input } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
