@@ -332,7 +332,8 @@ export class Scene {
     if (ghost >= 0 || m.hp <= 0) return;
     // Staff: from the front hand, pointing at the aim while casting, upright otherwise.
     const c = mageCenter(m);
-    const handX = x + m.facing * 6;
+    // The staff kicks back a cell for a moment right after a cast.
+    const handX = x + m.facing * (m.castFlash < 0.08 ? 5 : 6);
     const handRow = row(y) - 8;
     const casting = m.casting || m.castFlash < 0.3;
     const aimA = Math.atan2(row(m.aimY) - row(c.y), m.aimX - c.x);
