@@ -3,7 +3,7 @@ import { createBot, type Bot } from '../bot/bot.ts';
 import { DT } from '../rules/data.ts';
 import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
 import { PRESETS, type Build } from '../rules/spell.ts';
-import { Sound } from './audio.ts';
+import { Sound, hitStopFor } from './audio.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
@@ -54,9 +54,6 @@ const DIFFICULTY = [
   { name: 'Маг', skill: 0.6 },
   { name: 'Архимаг', skill: 0.95 },
 ];
-
-/** Hit-stop lengths in seconds, and the damage that counts as a heavy hit. */
-const HIT_STOP = { hit: 0.05, death: 0.14, heavy: 15 };
 
 interface Battle {
   /** Seconds the local world still holds still after a heavy hit. */
@@ -438,12 +435,7 @@ function tick(now: number): void {
         if (b.mode !== 'demo') sound.play(ev);
         // Hit-stop: the world holds still for a moment on a heavy hit or a kill. Local games only: online the host
         // must keep its steady pace, and the demo has no one to feel it.
-        if (!b.net && b.mode !== 'demo') {
-          for (const e of ev) {
-            if (e.type === 'death') b.hitStop = Math.max(b.hitStop, HIT_STOP.death);
-            else if (e.type === 'hit' && e.element !== 'lava' && e.damage >= HIT_STOP.heavy) b.hitStop = Math.max(b.hitStop, HIT_STOP.hit);
-          }
-        }
+        if (!b.net && b.mode !== 'demo') b.hitStop = hitStopFor(ev);
         if (b.net) {
           b.net.pending.push(...ev);
           // Snapshots at 30 per second (GDD Network).

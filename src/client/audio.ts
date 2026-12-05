@@ -1,10 +1,28 @@
 // Tiny synthesized sounds, no audio files: noise bursts and pitched blips per element.
 import type { GameEvent } from '../rules/sim.ts';
 
+/** Damage from one hit that counts as heavy: it sounds lower and holds the world still for a moment. */
+export const HEAVY_HIT = 15;
+/** Hit-stop lengths in seconds. */
+export const HIT_STOP = { hit: 0.05, death: 0.14 };
+/** Lava burns every step; its hiss plays at most this often (seconds). */
+const HISS_GAP = 0.25;
+
+/** How long the world holds still after these events: the longest stop among kills and heavy hits, lava never. */
+export function hitStopFor(events: readonly GameEvent[]): number {
+  let stop = 0;
+  for (const e of events) {
+    if (e.type === 'death') stop = Math.max(stop, HIT_STOP.death);
+    else if (e.type === 'hit' && e.element !== 'lava' && e.damage >= HEAVY_HIT) stop = Math.max(stop, HIT_STOP.hit);
+  }
+  return stop;
+}
+
 export class Sound {
   private ctx: AudioContext | null = null;
   private noise: AudioBuffer | null = null;
   private master: GainNode | null = null;
+  private hissAt = -Infinity;
   muted = false;
 
   /** Switches all sound off or on; returns the new state. */
@@ -37,19 +55,22 @@ export class Sound {
     }
   }
 
-  private tone(freq: number, dur: number, type: OscillatorType, vol: number, slide = 0): void {
+  /** A pitched blip; `delay` schedules it on the audio clock. */
+  private tone(freq: number, dur: number, type: OscillatorType, vol: number, slide = 0, delay = 0): void {
     const ctx = this.ctx;
     if (!ctx || !this.master || this.muted) return;
+    const at = ctx.currentTime + delay;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = type;
-    o.frequency.setValueAtTime(freq, ctx.currentTime);
-    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), ctx.currentTime + dur);
-    g.gain.setValueAtTime(vol, ctx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    o.frequency.setValueAtTime(freq, at);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), at + dur);
+    g.gain.setValueAtTime(0, ctx.currentTime);
+    g.gain.setValueAtTime(vol, at);
+    g.gain.exponentialRampToValueAtTime(0.001, at + dur);
     o.connect(g).connect(this.master);
-    o.start();
-    o.stop(ctx.currentTime + dur);
+    o.start(at);
+    o.stop(at + dur);
   }
 
   private burst(dur: number, vol: number, cutoff: number): void {
@@ -69,6 +90,14 @@ export class Sound {
     src.stop(ctx.currentTime + dur);
   }
 
+  /** Lava burns a little every step: hiss at most once per HISS_GAP. */
+  private hiss(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.currentTime - this.hissAt < HISS_GAP) return;
+    this.hissAt = ctx.currentTime;
+    this.burst(0.15, 0.05, 900);
+  }
+
   play(events: GameEvent[]): void {
     for (const e of events) {
       switch (e.type) {
@@ -80,14 +109,14 @@ export class Sound {
         case 'beam': this.tone(e.element === 'lightning' ? 900 : 300, 0.3, 'sawtooth', 0.06, 0.3); break;
         case 'hit':
           // Heavier hits sound lower and louder; lava hisses.
-          if (e.element === 'lava') { if (e.damage >= 1) this.burst(0.15, 0.05, 900); }
-          else if (e.damage >= 1) this.tone(e.damage >= 15 ? 90 : 140, 0.12 + Math.min(0.15, e.damage / 150), 'square', e.damage >= 15 ? 0.1 : 0.07, 0.5);
+          if (e.element === 'lava') this.hiss();
+          else if (e.damage >= 1) this.tone(e.damage >= HEAVY_HIT ? 90 : 140, 0.12 + Math.min(0.15, e.damage / 150), 'square', e.damage >= HEAVY_HIT ? 0.1 : 0.07, 0.5);
           break;
         case 'land': this.burst(0.06, 0.04, 500); break;
         case 'blockHit': this.tone(700, 0.05, 'triangle', 0.03, 0.7); break;
         case 'match':
           // A short rising chord when someone wins, a falling one for a draw.
-          for (const [i, f] of (e.winner === null ? [523, 392, 330] : [392, 523, 659]).entries()) setTimeout(() => this.tone(f, 0.35, 'triangle', 0.06), i * 120);
+          for (const [i, f] of (e.winner === null ? [523, 392, 330] : [392, 523, 659]).entries()) this.tone(f, 0.35, 'triangle', 0.06, 0, i * 0.12);
           break;
         case 'explode': this.burst(0.5, 0.25, 1600); break;
         case 'reflect': this.tone(1800, 0.1, 'triangle', 0.08, 0.6); break;
