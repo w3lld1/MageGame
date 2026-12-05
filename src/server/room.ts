@@ -1,7 +1,7 @@
 // The room server's rooms without the network (milestone m1-room, .claude/prds/m1-room.prd.md): a lobby hands out
 // room codes, a room runs the rules itself. m2 puts it behind a WebSocket. Never imports src/client/.
 import { ARENAS } from '../rules/arena.ts';
-import { cleanBuild, cleanInput, cleanSeq, takeInput, trimQueue, type Queued } from '../rules/clean.ts';
+import { cleanBuild, cleanInput, cleanSeq, roomCode, takeInput, trimQueue, type Queued } from '../rules/clean.ts';
 import { createGame, step, NO_INPUT, type GameEvent, type Input, type State } from '../rules/sim.ts';
 import type { Build } from '../rules/spell.ts';
 
@@ -27,6 +27,7 @@ export type Entry =
 export interface Room {
   readonly code: string;
   readonly arena: number;
+  /** waiting: one player; fight: the duel runs; over: the match is decided. */
   status(): 'waiting' | 'fight' | 'over';
   /** Untrusted `{ seq, input }` from the wire; dropped without a fight or when seq is not newer. */
   input(seat: Seat, raw: unknown): void;
@@ -38,13 +39,16 @@ export interface Room {
    * stands, and the room goes once both seats have left. A repeated leave does nothing.
    */
   leave(seat: Seat): void;
+  /** A copy of the rules state, null before the fight. */
   state(): State | null;
 }
 
 /** Rooms by code. create throws only when makeCode gives no free code in 100 tries (a program error). */
 export interface Lobby {
+  /** Opens a room with the creator in seat 0. */
   create(build: unknown, arena: unknown): Entry;
-  join(code: string, build: unknown): Entry;
+  /** Seats the second player and starts the fight. `code` comes from the wire. */
+  join(code: unknown, build: unknown): Entry;
   room(code: string): Room | null;
 }
 
@@ -57,13 +61,7 @@ const MESSAGES: Record<RoomError, string> = {
 
 const refuse = (error: RoomError): Entry => ({ ok: false, error, message: MESSAGES[error] });
 
-/** Same alphabet as the client's newRoomCode, copied on purpose: the room does not import the client. */
-function newCode(): string {
-  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let s = '';
-  for (const b of crypto.getRandomValues(new Uint8Array(6))) s += abc[b % abc.length];
-  return s;
-}
+const newCode = (): string => roomCode(() => crypto.getRandomValues(new Uint8Array(1))[0]);
 
 interface ServerRoom extends Room {
   /** The second player's build: starts the fight. */
@@ -84,6 +82,27 @@ function createRoom(code: string, arena: number, first: Build, close: () => void
   const ack: [number, number] = [0, 0];
   const events: GameEvent[] = [];
   const gone = new Set<Seat>();
+  /** The fight is called off: the one who stays takes seat 0 and waits for a new second player. */
+  const reopen = (seat: Seat) => {
+    builds.splice(seat, 1);
+    game = null;
+    gone.clear();
+    for (const i of [0, 1] as const) {
+      queue[i] = [];
+      last[i] = idle();
+      lastQueued[i] = 0;
+      ack[i] = 0;
+    }
+    events.length = 0;
+  };
+  /** Mid-match: the other one wins. */
+  const forfeit = (g: State, seat: Seat) => {
+    g.matchWinner = 1 - seat;
+    g.matchOver = true;
+    g.phase = 'over';
+    g.phaseT = 0;
+    events.push({ type: 'match', winner: g.matchWinner }); // as step() does when a match ends
+  };
   return {
     code,
     arena,
@@ -121,25 +140,8 @@ function createRoom(code: string, arena: number, first: Build, close: () => void
         if (gone.size === 2) close();
         return;
       }
-      if (game.round === 1 && game.phase === 'intro') {
-        // The fight is called off: the one who stays takes seat 0 and waits for a new second player.
-        builds.splice(seat, 1);
-        game = null;
-        gone.clear();
-        for (const i of [0, 1] as const) {
-          queue[i] = [];
-          last[i] = idle();
-          lastQueued[i] = 0;
-          ack[i] = 0;
-        }
-        events.length = 0;
-        return;
-      }
-      game.matchWinner = 1 - seat;
-      game.matchOver = true;
-      game.phase = 'over';
-      game.phaseT = 0;
-      events.push({ type: 'match', winner: game.matchWinner }); // as step() does when a match ends
+      if (game.round === 1 && game.phase === 'intro') reopen(seat);
+      else forfeit(game, seat);
     },
     state: () => (game ? structuredClone(game) : null),
     full: () => builds.length === 2,
@@ -170,6 +172,7 @@ export function createLobby(makeCode: () => string = newCode): Lobby {
       throw new Error('createLobby: no free room code after 100 tries');
     },
     join(code, raw) {
+      if (typeof code !== 'string') return refuse('not-found');
       const room = rooms.get(code);
       if (!room) return refuse('not-found');
       const build = cleanBuild(raw);

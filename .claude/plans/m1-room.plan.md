@@ -27,7 +27,7 @@
 
 | File | Action | Why |
 |---|---|---|
-| `src/rules/clean.ts` | CREATE | `cleanInput`, `cleanSeq`, `cleanBuild`, `takeInput`, `MAX_QUEUE`, `Queued` (и приватные `num`, `orPresses`) без изменений поведения |
+| `src/rules/clean.ts` | CREATE | `cleanInput`, `cleanSeq`, `cleanBuild`, `takeInput`, `trimQueue` (обрезка очереди при вставке), `roomCode` (общий для клиента и комнаты код комнаты, добавлен на ревью PR вехи), `MAX_QUEUE`, `Queued` (и приватные `num`, `orPresses`) без изменений поведения |
 | `src/client/net.ts` | UPDATE | убрать перенесённое; реэкспорта нет, лишние импорты (`ARENA`, `validateBuild`) убрать |
 | `src/client/main.ts` | UPDATE | `cleanBuild`, `cleanInput`, `cleanSeq`, `takeInput`, `Queued` из `../rules/clean.ts` |
 | `src/client/prediction.ts` | UPDATE | `Queued` из `../rules/clean.ts` |

@@ -61,3 +61,17 @@ export function takeInput(queue: Queued[], last: Input): { input: Input; seq: nu
   const next = queue.shift();
   return next ? { input: next.input, seq: next.seq } : { input: last, seq: null };
 }
+
+/**
+ * A 6-letter room code from random bytes (crypto on the caller's side: the rules take no randomness of their own).
+ * No 0/o, 1/l/i. Bytes from 248 up are skipped, so all 31 letters are equally likely.
+ */
+export function roomCode(randomByte: () => number): string {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let s = '';
+  while (s.length < 6) {
+    const b = randomByte();
+    if (b < 248) s += abc[b % abc.length];
+  }
+  return s;
+}

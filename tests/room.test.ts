@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newRoomCode } from '../src/client/net.ts';
 import { createBot } from '../src/bot/bot.ts';
 import { createLobby } from '../src/server/room.ts';
+import { roomCode } from '../src/rules/clean.ts';
 import { PRESETS } from '../src/rules/spell.ts';
 import { createGame, step, NO_INPUT, type GameEvent, type Input, type State } from '../src/rules/sim.ts';
 
@@ -45,6 +46,22 @@ describe('room lobby', () => {
     expect(e.ok && e.code).toBe('c0');
   });
 
+  it('refuses an unknown or non-string code before it looks at the build', () => {
+    const lobby = createLobby(() => 'r');
+    lobby.create(PRESETS[0], 0);
+    for (const code of ['nosuch', 42, null, undefined]) {
+      const e = lobby.join(code, { name: 'x' });
+      expect(e.ok === false && e.error).toBe('not-found');
+    }
+  });
+
+  it('skips random bytes that would bias the code letters', () => {
+    const bytes = [255, 248, 0, 247, 31, 30, 62, 1];
+    let i = 0;
+    // 255 and 248 are dropped; 247 % 31 = 30 is the last letter, 31 and 62 wrap to the first.
+    expect(roomCode(() => bytes[i++])).toBe('a9a9ab');
+  });
+
   it('checks the build before the seats and leaves a full room as it was', () => {
     const lobby = createLobby(() => 'r');
     lobby.create(PRESETS[0], 0);
@@ -76,6 +93,14 @@ describe('room tick and input', () => {
     const s = snap(room);
     expect(s?.ack[0]).toBe(5);
     expect(s?.state.mages[0].prev.mx).toBe(-1);
+  });
+
+  it('hands out a snapshot ack the room does not share', () => {
+    const room = duel();
+    room.input(0, { seq: 3, input: {} });
+    const s = snap(room)!;
+    s.ack[0] = 99;
+    expect(snap(room)?.ack[0]).toBe(3);
   });
 
   it('ignores input to a waiting room and takes seq 1 once the fight starts', () => {

@@ -1,6 +1,6 @@
 // Acceptance scenarios of milestone m1-room (.claude/prds/m1-room.prd.md): the offline room module src/server/room.ts.
-// The module does not exist yet, so it is loaded through a variable: until it does, every scenario is red on its
-// first assertion, not on an import error. Scenario names are fixed: the loop's judge finds them by name.
+// The module is loaded through a variable: while the file does not exist, every scenario is red on its first
+// assertion, not on an import error. Scenario names are fixed: the loop's judge finds them by name.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,9 +33,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const ROOM_FILE = resolve(ROOT, 'src/server/room.ts');
 const CLEAN_FILE = resolve(ROOT, 'src/rules/clean.ts');
 
+// Only a missing file reads as a red scenario; a module that is there but does not load fails the run as an error.
 async function load(file: string): Promise<Record<string, unknown> | null> {
+  if (!existsSync(file)) return null;
   const path = file;
-  return import(/* @vite-ignore */ path).catch((e: unknown) => (console.error(e), null));
+  return import(/* @vite-ignore */ path);
 }
 
 async function lobby(codes: string[] = ['room1', 'room2', 'room3']): Promise<Lobby> {

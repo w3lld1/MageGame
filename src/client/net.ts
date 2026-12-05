@@ -6,7 +6,7 @@ import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import { NO_INPUT, step, type GameEvent, type Input, type State } from '../rules/sim.ts';
 import { ARENAS } from '../rules/arena.ts';
 import type { Build } from '../rules/spell.ts';
-import type { Queued } from '../rules/clean.ts';
+import { roomCode, type Queued } from '../rules/clean.ts';
 
 /** Raised whenever the messages change, so peers on different builds refuse each other with a clear message. */
 export const PROTOCOL = 3;
@@ -80,13 +80,7 @@ export function isSnapshot(m: unknown): m is Extract<NetMessage, { t: 'snap' }> 
 }
 
 /** A short room code from letters that are easy to read aloud. */
-export function newRoomCode(): string {
-  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
-  let s = '';
-  const bytes = crypto.getRandomValues(new Uint8Array(6));
-  for (const b of bytes) s += abc[b % abc.length];
-  return s;
-}
+export const newRoomCode = (): string => roomCode(() => crypto.getRandomValues(new Uint8Array(1))[0]);
 
 export interface Room {
   link: Promise<Link>;
