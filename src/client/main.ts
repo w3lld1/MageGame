@@ -121,14 +121,13 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
   battle.scene.p2Keyboard = mode === 'hotseat';
   keys.clearPressed();
   if (mode !== 'demo') { overlay.innerHTML = ''; overlay.classList.add('hidden'); canvas.classList.remove('dim'); }
-  showTips(mode);
 }
 
 function pickBuild(name: string): Build {
   return allBuilds().find((b) => b.name === name) ?? PRESETS[0];
 }
 
-/** The first few battles show the main keys at the bottom of the screen for a while. */
+/** The first few battles started from the menu or a link (not rematches) show the main keys at the bottom of the screen for a while. */
 const TIPS_BATTLES = 3;
 const TIPS_SECONDS = 12;
 let tipsTimer = 0;
@@ -136,16 +135,24 @@ function showTips(mode: Mode): void {
   hideTips();
   if (mode === 'demo') return;
   let seen = 0;
-  try { seen = Number(localStorage.getItem('glyph.tips')) || 0; localStorage.setItem('glyph.tips', String(seen + 1)); }
+  try {
+    seen = Math.max(0, Number(localStorage.getItem('glyph.tips')) || 0);
+    if (seen < TIPS_BATTLES) localStorage.setItem('glyph.tips', String(seen + 1));
+  }
   catch (e) { console.warn('Glyph: cannot keep the tips counter', e); }
   if (seen >= TIPS_BATTLES) return;
-  tips.innerHTML = '<b>A D</b> бег · <b>W</b> прыжок, держать — парение · <b>Shift</b> рывок · <b>мышь</b> прицел · '
-    + '<b>ЛКМ ПКМ Q E</b> заклинания · <b>Esc</b> меню';
+  tips.innerHTML = (mode === 'hotseat' ? 'Игрок 1: ' : '')
+    + '<b>A D</b> бег · <b>W</b> прыжок, держать — парение · <b>Shift</b> рывок · <b>мышь</b> прицел · <b>ЛКМ ПКМ Q E</b> заклинания'
+    + (mode === 'hotseat' ? '<br>Игрок 2: <b>← →</b> бег · <b>↑</b> прыжок · <b>Enter</b> рывок · <b>, . / \'</b> заклинания' : '')
+    + ' · <b>Esc</b> меню';
   tips.classList.remove('hidden');
   tipsTimer = window.setTimeout(() => tips.classList.add('hidden'), TIPS_SECONDS * 1000);
 }
 
-const hideTips = (): void => { clearTimeout(tipsTimer); tips.classList.add('hidden'); };
+function hideTips(): void {
+  clearTimeout(tipsTimer);
+  tips.classList.add('hidden');
+}
 
 function showMenu(): void {
   hideTips();
@@ -175,7 +182,7 @@ function showMenu(): void {
   sel('p2').addEventListener('change', (e) => { prefs.p2 = builds[+(e.target as HTMLSelectElement).value].name; savePrefs(); });
   sel('arena').addEventListener('change', (e) => { prefs.arena = +(e.target as HTMLSelectElement).value; savePrefs(); });
   sel('diff').addEventListener('change', (e) => { prefs.difficulty = +(e.target as HTMLSelectElement).value; savePrefs(); });
-  const go = (mode: Mode): void => { sound.unlock(); startBattle(mode, [pickBuild(prefs.p1), pickBuild(prefs.p2)]); };
+  const go = (mode: Mode): void => { sound.unlock(); startBattle(mode, [pickBuild(prefs.p1), pickBuild(prefs.p2)]); showTips(mode); };
   overlay.querySelector('#vsbot')?.addEventListener('click', () => go('bot'));
   overlay.querySelector('#hotseat')?.addEventListener('click', () => go('hotseat'));
   overlay.querySelector('#builder')?.addEventListener('click', () => openBuilder(overlay, showMenu, pickBuild(prefs.p1)));
@@ -255,6 +262,7 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       const arena = chooseArena();
       link.send({ t: 'start', builds, v: PROTOCOL, arena });
       startBattle('online', builds, net, arena);
+      showTips('online');
     } else if (role === 'host' && m.t === 'in' && started) {
       const seq = cleanSeq(m.seq);
       // The channel is ordered; a repeated or older number is a misbehaving peer and is dropped.
@@ -267,8 +275,10 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
     } else if (role === 'guest' && m.t === 'start') {
       const builds = Array.isArray(m.builds) && m.builds.length === 2 ? m.builds.map(cleanBuild) : [];
       if (builds.length !== 2 || !builds[0] || !builds[1]) { showMessage('Хозяин прислал неверные билды', 'Обнови страницу и попробуй ещё раз.'); return; }
+      const first = !started;
       started = true;
       startBattle('online', [builds[0], builds[1]], net, Number.isInteger(m.arena) ? (m.arena as number) : 0);
+      if (first) showTips('online');
     } else if (role === 'guest' && started && battle?.net === net && isSnapshot(m)) {
       // Blend on from what is on screen now, so an early snapshot does not make the mages jump back.
       battle.prev = battle.shown ?? battle.state;
@@ -330,6 +340,7 @@ function joinFromUrl(code: string): void {
 }
 
 function showAfterMatch(b: Battle): void {
+  hideTips();
   overlay.classList.remove('hidden');
   overlay.innerHTML = `
     <div class="panel after">
@@ -351,6 +362,7 @@ function rematch(b: Battle): void {
 }
 
 function showError(e: unknown): void {
+  hideTips();
   console.error('Glyph: the game loop stopped', e);
   battle?.net?.link.close();
   battle = null;

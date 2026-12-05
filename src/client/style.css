@@ -24,7 +24,7 @@ button.big { width: 360px; padding: 9px; font-size: 16px; }
 .hint { color: var(--dim); font-size: 13px; }
 .tips { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 14px; font-size: 14px;
   background: rgba(8, 10, 16, .85); border: 1px solid #2a3148; color: var(--fg); pointer-events: none; transition: opacity .6s;
-  white-space: nowrap; }
+  width: max-content; max-width: 96vw; text-align: center; line-height: 1.6; }
 .tips b { color: var(--acc); font-weight: normal; }
 .tips.hidden { opacity: 0; }
 .spell { display: grid; grid-template-columns: 50px 1fr 160px; gap: 10px; align-items: center; border-left: 3px solid var(--dim);
