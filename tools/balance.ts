@@ -12,12 +12,23 @@ const [nBuilds = 60, perBuild = 20, seed = 1, nFinal = 12] = process.argv.slice(
 const rand = rng(seed);
 const pool: Build[] = [...PRESETS, ...Array.from({ length: nBuilds }, (_, i) => randomBuild(rand, `R${i + 1}`))];
 const stats = pool.map(() => ({ w: 0, l: 0, d: 0 }));
-const part = new Map<string, { w: number; n: number }>();
-const note = (key: string, won: number): void => {
-  const p = part.get(key) ?? { w: 0, n: 0 };
-  p.w += won;
-  p.n++;
-  part.set(key, p);
+const finalSize = Math.max(2, Math.floor(nFinal) || 12);
+type Tally = Map<string, { w: number; n: number }>;
+const part: Tally = new Map();
+/** Adds one result (1, 0.5 or 0) to every part the build uses, each part once. */
+const tally = (map: Tally, b: Build, won: number): void => {
+  const seen = new Set<string>([`movement:${b.movement}`]);
+  for (const s of b.spells) {
+    seen.add(`form:${s.form}`);
+    seen.add(`element:${s.element}`);
+    for (const m of s.mods) seen.add(`mod:${m}`);
+  }
+  for (const key of seen) {
+    const p = map.get(key) ?? { w: 0, n: 0 };
+    p.w += won;
+    p.n++;
+    map.set(key, p);
+  }
 };
 const t0 = Date.now();
 let ticks = 0;
@@ -43,16 +54,8 @@ for (let i = 0; i < pool.length; i++) {
     if (res !== 0.5) {
       stats[j][res === 1 ? 'l' : 'w']++;
     } else stats[j].d++;
-    for (const [b, won] of [[pool[i], res], [pool[j], 1 - res]] as const) {
-      const seen = new Set<string>();
-      for (const s of b.spells) {
-        seen.add(`form:${s.form}`);
-        seen.add(`element:${s.element}`);
-        for (const m of s.mods) seen.add(`mod:${m}`);
-      }
-      seen.add(`movement:${b.movement}`);
-      for (const key of seen) note(key, won);
-    }
+    tally(part, pool[i], res);
+    tally(part, pool[j], 1 - res);
   }
 }
 const secs = (Date.now() - t0) / 1000;
@@ -63,7 +66,7 @@ const label = (key: string): string => {
   return `${NAMES[kind] ? (NAMES[kind] as Record<string, string>)[v] : v} (${kind})`;
 };
 const pct = (x: number): string => `${(x * 100).toFixed(1)}%`;
-let md = `# Прогон баланса\n\nСид ${seed}, билдов ${pool.length} (3 пресета + ${nBuilds} случайных), матчей ${matches}, ` +
+let md = `# Прогон баланса\n\nСид ${seed}, билдов ${pool.length} (3 пресета + ${nBuilds} случайных), матчей в пуле ${matches}, ` +
   `игрового времени ${(ticks / 60 / 3600).toFixed(1)} ч, расчёт ${secs.toFixed(1)} с.\n\n` +
   `Доля побед считает ничью за половину. Флаг ⚠ — больше 60% (GDD, Balance).\n\n## Детали\n\n| Деталь | Доля побед | Матчей |\n|---|---|---|\n`;
 for (const [k, v] of [...part.entries()].sort((a, b) => b[1].w / b[1].n - a[1].w / a[1].n)) {
@@ -83,9 +86,9 @@ for (const row of top) md += `| ${row.b.name} | \`${encodeBuild(row.b)}\` | ${pc
 md += `\n## Худшие 5 билдов\n\n| Билд | Доля | Заклинания |\n|---|---|---|\n`;
 for (const row of rows.slice(-5)) md += `| ${row.b.name} | ${pct(row.r)} | ${row.b.spells.map(spellName).join('; ')} |\n`;
 // Final: the top builds of the pool play each other, 4 matches a pair (both sides, arenas in turn).
-const finalists = rows.slice(0, Math.min(nFinal, rows.length)).map((x) => x.b);
+const finalists = rows.slice(0, Math.min(finalSize, rows.length)).map((x) => x.b);
 const fin = finalists.map(() => ({ w: 0, l: 0, d: 0 }));
-const finPart = new Map<string, { w: number; n: number }>();
+const finPart: Tally = new Map();
 for (let a = 0; a < finalists.length; a++) {
   for (let b = a + 1; b < finalists.length; b++) {
     for (let k = 0; k < 4; k++) {
@@ -96,10 +99,7 @@ for (let a = 0; a < finalists.length; a++) {
       const res = r.winner === null ? 0.5 : r.winner === side ? 1 : 0;
       for (const [i, won] of [[a, res], [b, 1 - res]] as const) {
         if (won === 1) fin[i].w++; else if (won === 0) fin[i].l++; else fin[i].d++;
-        const seen = new Set<string>();
-        for (const s of finalists[i].spells) { seen.add(`form:${s.form}`); seen.add(`element:${s.element}`); for (const m of s.mods) seen.add(`mod:${m}`); }
-        seen.add(`movement:${finalists[i].movement}`);
-        for (const key of seen) { const p = finPart.get(key) ?? { w: 0, n: 0 }; p.w += won; p.n++; finPart.set(key, p); }
+        tally(finPart, finalists[i], won);
       }
     }
   }
