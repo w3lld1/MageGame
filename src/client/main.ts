@@ -2,9 +2,9 @@
 import { createBot, type Bot } from '../bot/bot.ts';
 import { DT } from '../rules/data.ts';
 import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
-import { NAMES, PRESETS, type Build } from '../rules/spell.ts';
+import { PRESETS, type Build } from '../rules/spell.ts';
 import { Sound, hitStopFor } from './audio.ts';
-import { addEvents, newStats, type MatchStats } from './stats.ts';
+import { addEvents, newStats, statRows, type MatchStats } from './stats.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
@@ -373,21 +373,10 @@ function showAfterMatch(b: Battle): void {
   overlay.querySelector('#change')?.addEventListener('click', showMenu);
 }
 
-/** Who won, then casts and damage taken by source, one column per mage. */
+/** Rounds won, casts and damage taken by source, one column per mage. */
 function statsTable(b: Battle): string {
-  const st = b.stats;
-  const [w0, w1] = b.state.wins;
-  const row = (name: string, f: (i: 0 | 1) => string): string => `<tr><td>${name}</td><td>${f(0)}</td><td>${f(1)}</td></tr>`;
-  const dmg = (x: number): string => String(Math.round(x));
-  const total = (i: 0 | 1): number => Object.values(st.taken[i]).reduce((a, x) => a + x, 0);
-  return `<table class="stats">
-    <tr><th></th><th>${esc(b.labels[0])}</th><th>${esc(b.labels[1])}</th></tr>
-    ${row('Раунды', (i) => String(i === 0 ? w0 : w1))}
-    ${row('Заклинаний', (i) => String(st.casts[i]))}
-    ${row('Получил урона', (i) => dmg(total(i)))}
-    ${(['fire', 'ice', 'lightning'] as const).map((e) => row(`&nbsp; ${NAMES.element[e]}`, (i) => dmg(st.taken[i][e]))).join('')}
-    ${row('&nbsp; Лава', (i) => dmg(st.taken[i].lava))}
-  </table>`;
+  const cells = (r: (string | number)[], tag: string): string => `<tr>${r.map((x) => `<${tag}>${esc(String(x)).replace(/^ +/, '&nbsp; ')}</${tag}>`).join('')}</tr>`;
+  return `<table class="stats">${cells(['', ...b.labels], 'th')}${statRows(b.stats, b.state.wins).map((r) => cells(r, 'td')).join('')}</table>`;
 }
 
 function rematch(b: Battle): void {
