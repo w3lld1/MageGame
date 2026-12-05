@@ -1,5 +1,6 @@
 // Night balance run (GDD Balance): bots play many matches without graphics; the report lists builds and parts by win
-// rate and flags anything above 60 %. Usage: npm run balance -- [builds=60] [matchesPerBuild=20] [seed=1]
+// rate and flags anything above 60 %. Then the strongest builds play a round robin, so a build that only beat weak
+// random ones drops back. Usage: npm run balance -- [builds=60] [matchesPerBuild=20] [seed=1] [finalists=12]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { rng } from '../src/bot/bot.ts';
 import { simulateMatch } from '../src/bot/match.ts';
@@ -7,7 +8,7 @@ import { ARENAS } from '../src/rules/arena.ts';
 import { randomBuild } from '../src/rules/random-build.ts';
 import { PRESETS, encodeBuild, spellName, NAMES, type Build } from '../src/rules/spell.ts';
 
-const [nBuilds = 60, perBuild = 20, seed = 1] = process.argv.slice(2).map(Number);
+const [nBuilds = 60, perBuild = 20, seed = 1, nFinal = 12] = process.argv.slice(2).map(Number);
 const rand = rng(seed);
 const pool: Build[] = [...PRESETS, ...Array.from({ length: nBuilds }, (_, i) => randomBuild(rand, `R${i + 1}`))];
 const stats = pool.map(() => ({ w: 0, l: 0, d: 0 }));
@@ -81,6 +82,35 @@ md += top.length ? `| Билд | Код | Доля | Заклинания | Дв
 for (const row of top) md += `| ${row.b.name} | \`${encodeBuild(row.b)}\` | ${pct(row.r)} | ${row.b.spells.map(spellName).join('; ')} | ${NAMES.movement[row.b.movement]} |\n`;
 md += `\n## Худшие 5 билдов\n\n| Билд | Доля | Заклинания |\n|---|---|---|\n`;
 for (const row of rows.slice(-5)) md += `| ${row.b.name} | ${pct(row.r)} | ${row.b.spells.map(spellName).join('; ')} |\n`;
+// Final: the top builds of the pool play each other, 4 matches a pair (both sides, arenas in turn).
+const finalists = rows.slice(0, Math.min(nFinal, rows.length)).map((x) => x.b);
+const fin = finalists.map(() => ({ w: 0, l: 0, d: 0 }));
+const finPart = new Map<string, { w: number; n: number }>();
+for (let a = 0; a < finalists.length; a++) {
+  for (let b = a + 1; b < finalists.length; b++) {
+    for (let k = 0; k < 4; k++) {
+      const side = k % 2;
+      const pair: [Build, Build] = side === 0 ? [finalists[a], finalists[b]] : [finalists[b], finalists[a]];
+      const r = simulateMatch(pair, seed * 100000 + matches, 0.7, undefined, matches % ARENAS.length);
+      matches++;
+      const res = r.winner === null ? 0.5 : r.winner === side ? 1 : 0;
+      for (const [i, won] of [[a, res], [b, 1 - res]] as const) {
+        if (won === 1) fin[i].w++; else if (won === 0) fin[i].l++; else fin[i].d++;
+        const seen = new Set<string>();
+        for (const s of finalists[i].spells) { seen.add(`form:${s.form}`); seen.add(`element:${s.element}`); for (const m of s.mods) seen.add(`mod:${m}`); }
+        seen.add(`movement:${finalists[i].movement}`);
+        for (const key of seen) { const p = finPart.get(key) ?? { w: 0, n: 0 }; p.w += won; p.n++; finPart.set(key, p); }
+      }
+    }
+  }
+}
+md += `\n## Финал: сильные против сильных\n\nЛучшие ${finalists.length} билдов пула играют каждый с каждым по 4 матча. ` +
+  `Билд, который набрал долю на слабых случайных, здесь опускается.\n\n| Билд | Доля в пуле | Доля в финале | Заклинания | Движение |\n|---|---|---|---|---|\n`;
+for (const [i, b] of finalists.map((b, i) => [i, b] as const).sort((x, y) => rate(fin[y[0]]) - rate(fin[x[0]]))) {
+  md += `| ${b.name} \`${encodeBuild(b)}\` | ${pct(rows[i].r)} | ${pct(rate(fin[i]))}${rate(fin[i]) > 0.6 ? ' ⚠' : ''} | ${b.spells.map(spellName).join('; ')} | ${NAMES.movement[b.movement]} |\n`;
+}
+md += `\nДетали у финалистов (сколько раз встречается и доля побед):\n\n| Деталь | Доля побед | Билдо-матчей |\n|---|---|---|\n`;
+for (const [k, v] of [...finPart.entries()].sort((a, b) => b[1].n - a[1].n)) md += `| ${label(k)} | ${pct(v.w / v.n)} | ${v.n} |\n`;
 mkdirSync('production/balance', { recursive: true });
 const out = `production/balance/report-seed${seed}.md`;
 writeFileSync(out, md);

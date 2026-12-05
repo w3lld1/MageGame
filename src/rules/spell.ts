@@ -70,7 +70,7 @@ export const PRESETS: Build[] = [
   },
   {
     name: 'Архитектор',
-    spells: [sp('block', 'ice'), sp('block', 'fire'), sp('zone', 'fire', 'explode'), sp('projectile', 'ice', 'bounce')],
+    spells: [sp('block', 'ice'), sp('block', 'fire'), sp('zone', 'fire', 'explode', 'charge'), sp('projectile', 'ice', 'bounce', 'split')],
     movement: 'walljump',
   },
   {
