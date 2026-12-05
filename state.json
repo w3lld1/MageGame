@@ -10,8 +10,9 @@
     "kind": "prd",
     "branch": "slice/m1-1",
     "base": "46ef0bdc9e25854d432730ca37a154fe4b5e89062084f1fe479eee36c0397c65",
-    "status": "started",
-    "infra": 0
+    "status": "submitted",
+    "infra": 0,
+    "head": "b4bc4603729b4d6a6eb0e6e067d95ab92d6b7e13fb42c57cb02151b5179ed941"
   },
   "milestones": {
     "m1-room": "proposed"
