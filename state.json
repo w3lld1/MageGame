@@ -15,6 +15,13 @@
       "id": "m1-room-prd",
       "kind": "prd",
       "milestone": "m1-room"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m1-room-spec",
+      "kind": "spec",
+      "milestone": "m1-room"
     }
   ],
   "paused": null
