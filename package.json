@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"tests/acceptance/**\"",
+    "acceptance": "vitest run tests/acceptance/ --passWithNoTests --reporter=junit --outputFile=reports/acceptance.xml",
     "lint": "tsc --noEmit",
     "balance": "node --experimental-strip-types tools/balance.ts",
     "e2e": "node tests/e2e/online.e2e.cjs"

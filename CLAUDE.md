@@ -45,6 +45,13 @@ reviewer, which files count as code and how many pre-push steps there are: `.cla
 
 @.claude/pipeline/ai-tells.md
 
+## Autonomous loop
+
+@.claude/pipeline/AUTO.md
+
+One iteration of the loop follows `program.md`. The loop's policy is `.claude/auto.json` on `main`. Acceptance tests
+live in `tests/acceptance/`: `npm test` skips them, `npm run acceptance` runs them and writes `reports/acceptance.xml`.
+
 ## Rules
 
 - **Rules module is pure.** `src/rules/` has no DOM and no `Math.random`: the client, the bots and the balance tool run
@@ -70,7 +77,8 @@ reviewer, which files count as code and how many pre-push steps there are: `.cla
 ```bash
 npm ci                 # install
 npm run dev            # play locally at http://localhost:5173
-npm test               # rules unit tests (vitest)
+npm test               # rules unit tests (vitest), without tests/acceptance/
+npm run acceptance     # acceptance tests of the autonomous loop -> reports/acceptance.xml
 npm run lint           # tsc --noEmit
 npm run build          # dist/ for GitHub Pages
 npm run balance -- 200 30 1   # night balance run: builds, matches per build, seed -> production/balance/
