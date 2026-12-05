@@ -1,8 +1,8 @@
 // The room server's rooms without the network (milestone m1-room, .claude/prds/m1-room.prd.md): a lobby hands out
 // room codes, a room runs the rules itself. m2 puts it behind a WebSocket. Never imports src/client/.
 import { ARENAS } from '../rules/arena.ts';
-import { cleanBuild } from '../rules/clean.ts';
-import { createGame, type GameEvent, type State } from '../rules/sim.ts';
+import { cleanBuild, cleanInput, cleanSeq, takeInput, type Queued } from '../rules/clean.ts';
+import { createGame, step, NO_INPUT, type GameEvent, type Input, type State } from '../rules/sim.ts';
 import type { Build } from '../rules/spell.ts';
 
 /** Place in the room: 0 is the creator, 1 the one who joined. */
@@ -64,15 +64,39 @@ interface ServerRoom extends Room {
   full(): boolean;
 }
 
+const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
+
 function createRoom(code: string, arena: number, first: Build): ServerRoom {
   const builds: Build[] = [first];
   let game: State | null = null;
+  const queue: [Queued[], Queued[]] = [[], []];
+  const last: [Input, Input] = [idle(), idle()];
+  const lastQueued = [0, 0];
+  const ack: [number, number] = [0, 0];
+  const events: GameEvent[] = [];
   return {
     code,
     arena,
     status: () => (game === null ? 'waiting' : game.phase === 'over' ? 'over' : 'fight'),
-    input: () => {},
-    tick: () => null,
+    input(seat, raw) {
+      if (!game) return;
+      const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+      const seq = cleanSeq(r.seq);
+      // Like the host: a repeated, older or junk seq (0) is dropped.
+      if (seq <= lastQueued[seat]) return;
+      lastQueued[seat] = seq;
+      queue[seat].push({ seq, input: cleanInput(r.input) });
+    },
+    tick() {
+      if (!game) return null;
+      for (const i of [0, 1] as const) {
+        const { input, seq } = takeInput(queue[i], last[i]);
+        last[i] = input;
+        if (seq !== null) ack[i] = seq;
+      }
+      events.push(...step(game, last));
+      return game.tick % 2 === 0 ? { state: structuredClone(game), events: events.splice(0), ack: [...ack] } : null;
+    },
     leave: () => {},
     state: () => (game ? structuredClone(game) : null),
     full: () => builds.length === 2,
