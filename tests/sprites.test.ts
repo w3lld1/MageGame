@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { poseOf, stepLanding } from '../src/client/scene.ts';
 import { SPRITE_H, SPRITE_W, mageFrame, mirror, type Pose } from '../src/client/sprites.ts';
+import { createGame } from '../src/rules/sim.ts';
+import { PRESETS } from '../src/rules/spell.ts';
 
 const POSES: Pose[] = ['idle', 'run', 'jump', 'fall', 'hover', 'cast', 'castUp', 'hurt', 'wall', 'land', 'dash'];
 
 describe('mage sprite', () => {
   it('every pose and frame is strict printable ASCII inside 16 x 20', () => {
-    for (const pose of [...POSES, 'dead' as Pose]) {
+    const all: Pose[] = [...POSES, 'dead'];
+    for (const pose of all) {
       for (let f = 0; f < 16; f++) {
         for (const frame of [mageFrame({ pose, frame: f, blink: f % 2 === 0 }), mirror(mageFrame({ pose, frame: f, blink: false }))]) {
           expect(frame).toHaveLength(SPRITE_H);
@@ -17,15 +21,47 @@ describe('mage sprite', () => {
       }
     }
   });
-  it('the robe reaches the legs and the boots stand on the bottom row (no floating gap)', () => {
+  it('the robe reaches the boots: the row under the lowest robe row holds the top of the legs', () => {
     for (const pose of POSES) {
       for (let f = 0; f < 16; f++) {
         const frame = mageFrame({ pose, frame: f, blink: false });
-        const filled = frame.map((row) => row.some(Boolean));
-        expect(filled[SPRITE_H - 1], `${pose} ${f}: boots`).toBe(true);
-        // From the hat brim down every row has something drawn.
-        expect(filled.slice(6).every(Boolean), `${pose} ${f}: gap`).toBe(true);
+        const rows = (role: string) => frame.flatMap((row, y) => (row.some((c) => c?.role === role) ? [y] : []));
+        const robe = rows('robe');
+        const boot = rows('boot');
+        expect(Math.min(...boot), `${pose} ${f}`).toBe(Math.max(...robe) + 1);
+        expect(Math.max(...boot, ...rows('glow').filter((y) => y > 15)), `${pose} ${f}: feet`).toBe(SPRITE_H - 1);
       }
     }
+  });
+});
+
+describe('mage pose', () => {
+  const mage = () => {
+    const m = createGame([PRESETS[0], PRESETS[1]]).mages[0];
+    m.grounded = true; m.vx = 0; m.castFlash = 9;
+    return m;
+  };
+  it('picks dash while dash invulnerability lasts, then the air or ground pose', () => {
+    const m = mage();
+    m.invulnT = 0.1; m.grounded = false; m.vy = -5;
+    expect(poseOf(m, 0)).toBe('dash');
+    m.invulnT = 0;
+    expect(poseOf(m, 0)).toBe('jump');
+  });
+  it('squashes for a moment after landing, but not while running and not after a respawn', () => {
+    const m = mage();
+    const a = { landT: 0, wasAir: false };
+    m.grounded = false; stepLanding(a, m, 0.016);
+    m.grounded = true; stepLanding(a, m, 0.016);
+    expect(poseOf(m, a.landT)).toBe('land');
+    m.vx = 30;
+    expect(poseOf(m, a.landT)).toBe('run');
+    m.vx = 0;
+    for (let i = 0; i < 10; i++) stepLanding(a, m, 0.016);
+    expect(poseOf(m, a.landT)).toBe('idle');
+    // Died in the air: the respawn on the ground plays no squash.
+    m.grounded = false; m.hp = 0; stepLanding(a, m, 0.016);
+    m.grounded = true; m.hp = 100; stepLanding(a, m, 0.016);
+    expect(a.landT).toBe(0);
   });
 });
