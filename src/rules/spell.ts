@@ -118,6 +118,15 @@ export function decodeBuild(code: string, name = 'Билд по коду'): Buil
   return validateBuild(build).length ? null : build;
 }
 
+/** A link to the game page that opens this build in the builder (?build=CODE); other query and hash are dropped. */
+export function buildLink(page: string, build: Build): string {
+  const u = new URL(page);
+  u.search = '';
+  u.hash = '';
+  u.searchParams.set('build', encodeBuild(build));
+  return u.href;
+}
+
 /** Human-readable spell names for the UI. */
 export const NAMES = {
   form: { projectile: 'Снаряд', beam: 'Луч', zone: 'Зона', block: 'Блок', shield: 'Щит' } as Record<Form, string>,
