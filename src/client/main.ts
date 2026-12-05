@@ -40,6 +40,7 @@ const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
+const tips = document.getElementById('tips') as HTMLElement;
 const grid = new Grid(canvas, GRID.cols, GRID.rows);
 const keys = new Keys(canvas);
 const sound = new Sound();
@@ -120,13 +121,34 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
   battle.scene.p2Keyboard = mode === 'hotseat';
   keys.clearPressed();
   if (mode !== 'demo') { overlay.innerHTML = ''; overlay.classList.add('hidden'); canvas.classList.remove('dim'); }
+  showTips(mode);
 }
 
 function pickBuild(name: string): Build {
   return allBuilds().find((b) => b.name === name) ?? PRESETS[0];
 }
 
+/** The first few battles show the main keys at the bottom of the screen for a while. */
+const TIPS_BATTLES = 3;
+const TIPS_SECONDS = 12;
+let tipsTimer = 0;
+function showTips(mode: Mode): void {
+  hideTips();
+  if (mode === 'demo') return;
+  let seen = 0;
+  try { seen = Number(localStorage.getItem('glyph.tips')) || 0; localStorage.setItem('glyph.tips', String(seen + 1)); }
+  catch (e) { console.warn('Glyph: cannot keep the tips counter', e); }
+  if (seen >= TIPS_BATTLES) return;
+  tips.innerHTML = '<b>A D</b> бег · <b>W</b> прыжок, держать — парение · <b>Shift</b> рывок · <b>мышь</b> прицел · '
+    + '<b>ЛКМ ПКМ Q E</b> заклинания · <b>Esc</b> меню';
+  tips.classList.remove('hidden');
+  tipsTimer = window.setTimeout(() => tips.classList.add('hidden'), TIPS_SECONDS * 1000);
+}
+
+const hideTips = (): void => { clearTimeout(tipsTimer); tips.classList.add('hidden'); };
+
 function showMenu(): void {
+  hideTips();
   overlay.classList.remove('hidden');
   canvas.classList.add('dim');
   const builds = allBuilds();
@@ -262,6 +284,7 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
 }
 
 function showMessage(title: string, text: string): void {
+  hideTips();
   if (battle?.net) battle.net.link.close();
   battle = null;
   overlay.classList.remove('hidden');
