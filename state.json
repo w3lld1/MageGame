@@ -43,6 +43,13 @@
       "id": "m1-room-tick",
       "kind": "build",
       "milestone": "m1-room"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m1-room-leave",
+      "kind": "build",
+      "milestone": "m1-room"
     }
   ],
   "paused": null
