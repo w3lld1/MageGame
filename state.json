@@ -1,28 +1,16 @@
 {
   "version": 1,
   "tag": "m1",
-  "head": "46ef0bdc9e25854d432730ca37a154fe4b5e89062084f1fe479eee36c0397c65",
+  "head": "b4bc4603729b4d6a6eb0e6e067d95ab92d6b7e13fb42c57cb02151b5179ed941",
   "next": 2,
   "builds": 0,
-  "active": {
-    "n": 1,
-    "id": "m1-room-prd",
-    "kind": "prd",
-    "branch": "slice/m1-1",
-    "base": "46ef0bdc9e25854d432730ca37a154fe4b5e89062084f1fe479eee36c0397c65",
-    "status": "kept",
-    "infra": 0,
-    "head": "b4bc4603729b4d6a6eb0e6e067d95ab92d6b7e13fb42c57cb02151b5179ed941",
-    "report": {
-      "reasons": []
-    }
-  },
+  "active": null,
   "milestones": {
     "m1-room": "proposed"
   },
   "queue": [
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m1-room-prd",
       "kind": "prd",
