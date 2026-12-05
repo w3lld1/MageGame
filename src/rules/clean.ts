@@ -45,14 +45,19 @@ const orPresses = (a: Input, b: Input): Input => ({
   ...b, jump: a.jump || b.jump, dash: a.dash || b.dash, cast: [a.cast[0] || b.cast[0], a.cast[1] || b.cast[1], a.cast[2] || b.cast[2], a.cast[3] || b.cast[3]],
 });
 
-/** Host: the guest input for one rules step, one queued input per step so the host steps what the guest predicted.
- * `seq` is what the snapshot acknowledges; null when the queue was empty and the last input is held again (presses
- * only fire on a change, so holding repeats nothing). Changes `queue`. */
-export function takeInput(queue: Queued[], last: Input): { input: Input; seq: number | null } {
+/** Merges the oldest waiting inputs into the next until at most MAX_QUEUE wait; presses are kept. Changes `queue`. */
+export function trimQueue(queue: Queued[]): void {
   while (queue.length > MAX_QUEUE) {
     const old = queue.shift() as Queued;
     queue[0] = { seq: queue[0].seq, input: orPresses(old.input, queue[0].input) };
   }
+}
+
+/** Host: the guest input for one rules step, one queued input per step so the host steps what the guest predicted.
+ * `seq` is what the snapshot acknowledges; null when the queue was empty and the last input is held again (presses
+ * only fire on a change, so holding repeats nothing). Changes `queue`. */
+export function takeInput(queue: Queued[], last: Input): { input: Input; seq: number | null } {
+  trimQueue(queue);
   const next = queue.shift();
   return next ? { input: next.input, seq: next.seq } : { input: last, seq: null };
 }

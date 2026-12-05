@@ -1,7 +1,7 @@
 // The room server's rooms without the network (milestone m1-room, .claude/prds/m1-room.prd.md): a lobby hands out
 // room codes, a room runs the rules itself. m2 puts it behind a WebSocket. Never imports src/client/.
 import { ARENAS } from '../rules/arena.ts';
-import { cleanBuild, cleanInput, cleanSeq, takeInput, type Queued } from '../rules/clean.ts';
+import { cleanBuild, cleanInput, cleanSeq, takeInput, trimQueue, type Queued } from '../rules/clean.ts';
 import { createGame, step, NO_INPUT, type GameEvent, type Input, type State } from '../rules/sim.ts';
 import type { Build } from '../rules/spell.ts';
 
@@ -28,7 +28,9 @@ export interface Room {
   readonly code: string;
   readonly arena: number;
   status(): 'waiting' | 'fight' | 'over';
+  /** Untrusted `{ seq, input }` from the wire; dropped without a fight or when seq is not newer. */
   input(seat: Seat, raw: unknown): void;
+  /** One rules step; a snapshot after an even tick, else null. Keeps stepping after `over` (only the tick grows). */
   tick(): Snapshot | null;
   leave(seat: Seat): void;
   state(): State | null;
@@ -64,6 +66,7 @@ interface ServerRoom extends Room {
   full(): boolean;
 }
 
+/** A fresh idle input: NO_INPUT and its cast array are frozen. */
 const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 
 function createRoom(code: string, arena: number, first: Build): ServerRoom {
@@ -71,7 +74,7 @@ function createRoom(code: string, arena: number, first: Build): ServerRoom {
   let game: State | null = null;
   const queue: [Queued[], Queued[]] = [[], []];
   const last: [Input, Input] = [idle(), idle()];
-  const lastQueued = [0, 0];
+  const lastQueued: [number, number] = [0, 0];
   const ack: [number, number] = [0, 0];
   const events: GameEvent[] = [];
   return {
@@ -79,13 +82,14 @@ function createRoom(code: string, arena: number, first: Build): ServerRoom {
     arena,
     status: () => (game === null ? 'waiting' : game.phase === 'over' ? 'over' : 'fight'),
     input(seat, raw) {
-      if (!game) return;
+      if (!game || (seat !== 0 && seat !== 1)) return;
       const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
       const seq = cleanSeq(r.seq);
       // Like the host: a repeated, older or junk seq (0) is dropped.
       if (seq <= lastQueued[seat]) return;
       lastQueued[seat] = seq;
       queue[seat].push({ seq, input: cleanInput(r.input) });
+      trimQueue(queue[seat]); // a flood between ticks stays bounded; folding now gives what tick() would
     },
     tick() {
       if (!game) return null;
