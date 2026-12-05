@@ -216,7 +216,7 @@ function solids(s: State): Rect[] {
   return [...arenaOf(s).platforms, ...s.blocks];
 }
 
-function solidAt(s: State, px: number, py: number): Rect | null {
+export function solidAt(s: State, px: number, py: number): Rect | null {
   if (px < 0 || px >= ARENA.w || py < 0) return BOUNDS;
   for (const r of arenaOf(s).platforms) if (pointIn(px, py, r)) return r;
   for (const b of s.blocks) if (pointIn(px, py, b)) return b;
