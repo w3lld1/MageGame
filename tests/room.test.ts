@@ -125,3 +125,57 @@ describe('room tick and input', () => {
     expect(checked).toBeGreaterThan(0);
   });
 });
+
+describe('room leave', () => {
+  const duel = () => {
+    const lobby = createLobby(() => 'r');
+    lobby.create(PRESETS[0], 0);
+    lobby.join('r', PRESETS[1]);
+    return { lobby, room: lobby.room('r')! };
+  };
+
+  it('ends the match for the other one when a player leaves in the intro of round 2', () => {
+    const { room } = duel();
+    // Seat 1 stands still under seat 0's shots until round 2 starts.
+    let seq = 0;
+    for (let i = 0; i < 20000 && room.state()!.round < 2; i++) {
+      room.input(0, { seq: ++seq, input: { ...NO_INPUT, cast: [i % 20 === 0, false, false, false], aimX: 1, aimY: 0 } });
+      room.tick();
+    }
+    const st = room.state()!;
+    expect(st.round).toBe(2);
+    expect(st.phase).toBe('intro');
+    room.leave(1);
+    expect(room.status()).toBe('over');
+    expect(room.state()?.matchWinner).toBe(0);
+  });
+
+  it('does nothing on a second leave of the same seat or on a seat nobody holds', () => {
+    const { lobby, room } = duel();
+    room.tick();
+    room.leave(1);
+    room.leave(1);
+    expect(room.status()).toBe('waiting');
+    expect(lobby.room('r')).toBe(room);
+    expect(lobby.join('r', PRESETS[2]).ok).toBe(true);
+    expect(room.status()).toBe('fight');
+  });
+
+  it('starts the next fight clean after a leave in the intro', () => {
+    const { lobby, room } = duel();
+    room.input(0, { seq: 7, input: { mx: 1 } });
+    room.tick();
+    room.leave(0);
+    expect(room.state()).toBeNull();
+    room.input(0, { seq: 1, input: {} });
+    lobby.join('r', PRESETS[2]);
+    const s = room.tick() ?? room.tick();
+    expect(s?.state.tick).toBe(2);
+    expect(s?.ack).toEqual([0, 0]);
+    const local = createGame([PRESETS[1], PRESETS[2]], 0);
+    expect(s?.events).toEqual([...step(local, [NO_INPUT, NO_INPUT]), ...step(local, [NO_INPUT, NO_INPUT])]);
+    expect(s?.state.mages[0].prev.mx).toBe(0);
+    room.input(0, { seq: 1, input: {} });
+    expect((room.tick() ?? room.tick())?.ack[0]).toBe(1);
+  });
+});

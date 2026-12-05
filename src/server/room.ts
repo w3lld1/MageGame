@@ -69,7 +69,8 @@ interface ServerRoom extends Room {
 /** A fresh idle input: NO_INPUT and its cast array are frozen. */
 const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 
-function createRoom(code: string, arena: number, first: Build): ServerRoom {
+/** `close` takes the room out of the lobby: its last player left before a fight. */
+function createRoom(code: string, arena: number, first: Build, close: () => void): ServerRoom {
   const builds: Build[] = [first];
   let game: State | null = null;
   const queue: [Queued[], Queued[]] = [[], []];
@@ -101,7 +102,28 @@ function createRoom(code: string, arena: number, first: Build): ServerRoom {
       events.push(...step(game, last));
       return game.tick % 2 === 0 ? { state: structuredClone(game), events: events.splice(0), ack: [...ack] } : null;
     },
-    leave: () => {},
+    leave(seat) {
+      if (seat !== 0 && seat !== 1 || seat >= builds.length) return;
+      if (!game) return close();
+      if (game.matchWinner !== null || game.matchOver) return; // the result stands
+      if (game.round === 1 && game.phase === 'intro') {
+        // The fight is called off: the one who stays takes seat 0 and waits for a new second player.
+        builds.splice(seat, 1);
+        game = null;
+        for (const i of [0, 1] as const) {
+          queue[i] = [];
+          last[i] = idle();
+          lastQueued[i] = 0;
+          ack[i] = 0;
+        }
+        events.length = 0;
+        return;
+      }
+      game.matchWinner = 1 - seat;
+      game.matchOver = true;
+      game.phase = 'over';
+      game.phaseT = 0;
+    },
     state: () => (game ? structuredClone(game) : null),
     full: () => builds.length === 2,
     seat(build) {
@@ -122,7 +144,7 @@ export function createLobby(makeCode: () => string = newCode): Lobby {
       for (let i = 0; i < 100; i++) {
         const code = makeCode();
         if (rooms.has(code)) continue;
-        rooms.set(code, createRoom(code, arena, build));
+        rooms.set(code, createRoom(code, arena, build, () => rooms.delete(code)));
         return { ok: true, code, seat: 0 };
       }
       throw new Error('createLobby: no free room code after 100 tries');
