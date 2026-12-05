@@ -1,22 +1,10 @@
 {
   "version": 1,
   "tag": "m1",
-  "head": "a40b7eb1d099f0f120737f80fbacb2770653417717e101a505b90f9823b43bfc",
+  "head": "6783c7af27cdda34ab7abc470884a1ea79fb907f2ddf50307903239cb1b37818",
   "next": 4,
   "builds": 0,
-  "active": {
-    "n": 3,
-    "id": "m1-room-plan",
-    "kind": "plan",
-    "branch": "slice/m1-3",
-    "base": "a40b7eb1d099f0f120737f80fbacb2770653417717e101a505b90f9823b43bfc",
-    "status": "kept",
-    "infra": 0,
-    "head": "6783c7af27cdda34ab7abc470884a1ea79fb907f2ddf50307903239cb1b37818",
-    "report": {
-      "reasons": []
-    }
-  },
+  "active": null,
   "milestones": {
     "m1-room": "approved"
   },
@@ -36,7 +24,7 @@
       "milestone": "m1-room"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m1-room-plan",
       "kind": "plan",
