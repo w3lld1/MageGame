@@ -55,7 +55,12 @@ const DIFFICULTY = [
   { name: 'Архимаг', skill: 0.95 },
 ];
 
+/** Hit-stop lengths in seconds, and the damage that counts as a heavy hit. */
+const HIT_STOP = { hit: 0.05, death: 0.14, heavy: 15 };
+
 interface Battle {
+  /** Seconds the local world still holds still after a heavy hit. */
+  hitStop: number;
   mode: Mode;
   state: State;
   builds: [Build, Build];
@@ -75,11 +80,12 @@ interface Battle {
 let battle: Battle | null = null;
 let seedCounter = Date.now() % 100000;
 /** Menu choices, by build name so saving or deleting a build does not shift them. */
-const prefs = { p1: PRESETS[0].name, p2: PRESETS[1].name, difficulty: 1, arena: -1 };
+const prefs = { p1: PRESETS[0].name, p2: PRESETS[1].name, difficulty: 1, arena: -1, muted: false };
 try {
   const raw = JSON.parse(localStorage.getItem('glyph.prefs') ?? '{}') as Record<string, unknown>;
   if (typeof raw.p1 === 'string') prefs.p1 = raw.p1;
   if (typeof raw.p2 === 'string') prefs.p2 = raw.p2;
+  if (raw.muted === true) { prefs.muted = true; sound.toggleMute(); }
   if (Number.isInteger(raw.arena) && (raw.arena as number) >= -1 && (raw.arena as number) < ARENAS.length) prefs.arena = raw.arena as number;
   if (Number.isInteger(raw.difficulty) && (raw.difficulty as number) >= 0 && (raw.difficulty as number) < DIFFICULTY.length) prefs.difficulty = raw.difficulty as number;
 } catch (e) {
@@ -117,6 +123,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
     prev: null,
     snapAt: 0,
     shown: null,
+    hitStop: 0,
   };
   battle.scene.p2Keyboard = mode === 'hotseat';
   keys.clearPressed();
@@ -147,6 +154,14 @@ function showTips(mode: Mode): void {
     + ' · <b>Esc</b> меню';
   tips.classList.remove('hidden');
   tipsTimer = window.setTimeout(() => tips.classList.add('hidden'), TIPS_SECONDS * 1000);
+}
+
+/** A short note in the tips strip, e.g. after switching the sound. */
+function flashNote(text: string): void {
+  hideTips();
+  tips.textContent = text;
+  tips.classList.remove('hidden');
+  tipsTimer = window.setTimeout(() => tips.classList.add('hidden'), 1500);
 }
 
 function hideTips(): void {
@@ -210,6 +225,7 @@ function showHelp(): void {
         <tr><td>Прицел</td><td>мышь</td><td>сам наводится на соперника</td></tr>
         <tr><td>Заклинания 1–4</td><td>ЛКМ, ПКМ, Q, E (или 1–4)</td><td>, . / '</td></tr>
         <tr><td>Пауза / меню</td><td colspan="2">P / Esc; после матча R — реванш</td></tr>
+        <tr><td>Звук</td><td colspan="2">M — выключить или включить</td></tr>
       </table>
       <p>Прыжок от стены: прыжок, когда маг касается стены в воздухе (и стены изо льда тоже).
       Парение тратит силы, они восстанавливаются на опоре. Рывок даёт короткую неуязвимость.</p>
@@ -387,6 +403,11 @@ function tick(now: number): void {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   const b = battle;
+  if (keys.take('KeyM')) {
+    prefs.muted = sound.toggleMute();
+    savePrefs();
+    flashNote(prefs.muted ? 'Звук выключен (M)' : 'Звук включён (M)');
+  }
   if (b) {
     if (b.mode !== 'demo') {
       if (keys.take('Escape')) { if (b.net) { b.net.link.close(); battle = null; } history.replaceState(null, '', location.pathname); showMenu(); return; }
@@ -405,14 +426,24 @@ function tick(now: number): void {
         const seq = localInput(b.net.pred, input, idle());
         b.net.link.send({ t: 'in', input, seq });
       }
+    } else if (b.hitStop > 0 && !b.paused) {
+      b.hitStop -= dt;
     } else if (!b.paused) {
       acc += dt;
-      while (acc >= DT) {
+      while (acc >= DT && b.hitStop <= 0) {
         acc -= DT;
         b.prev = positions(b.state);
         const ev = step(b.state, inputs(b));
         b.fx.consume(ev, b.state);
         if (b.mode !== 'demo') sound.play(ev);
+        // Hit-stop: the world holds still for a moment on a heavy hit or a kill. Local games only: online the host
+        // must keep its steady pace, and the demo has no one to feel it.
+        if (!b.net && b.mode !== 'demo') {
+          for (const e of ev) {
+            if (e.type === 'death') b.hitStop = Math.max(b.hitStop, HIT_STOP.death);
+            else if (e.type === 'hit' && e.element !== 'lava' && e.damage >= HIT_STOP.heavy) b.hitStop = Math.max(b.hitStop, HIT_STOP.hit);
+          }
+        }
         if (b.net) {
           b.net.pending.push(...ev);
           // Snapshots at 30 per second (GDD Network).
