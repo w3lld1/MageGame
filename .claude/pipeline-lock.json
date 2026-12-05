@@ -1,5 +1,5 @@
 {
-  "kit": "09f466c",
+  "kit": "fec79aa",
   "groups": [
     "core",
     "node-ts",
@@ -820,9 +820,9 @@
     "docs/engine-reference/web/pixijs.md": "f772e3973cdcc1e0bc412fe1c32b0dd67ace5bd9425381d9f74347995b62fd88",
     "docs/engine-reference/web/threejs.md": "1cc64612b744fc9094a1f3a40dd603c4a72d2669a94550f70e838ae9e514090b",
     "docs/skill-flow-diagrams.md": "3a4346620059a8c3b6d214377795fa649ec8456d9a82733ab2fc94fd891f6f84",
-    ".claude/pipeline/AUTO.md": "3d79f3c23b0305ddf595ea155859bd8cb4ce2874ab7370b53a10777212c79904",
-    "scripts/auto/judge.mjs": "b6ce6a2c2fd33cdb170ae9f3bfe45f6e7bb6e6ca298b197498266059f2870b0a",
-    "scripts/auto/loop.mjs": "2acd60f91085d6e79ee963a416712ae54dce0103cdc13dfbafb8a9a11151a935",
+    ".claude/pipeline/AUTO.md": "6e60a014024d7178c5a2bacb66efab4f80620cbc8572f5eb2df578189fe32b33",
+    "scripts/auto/judge.mjs": "18149cfb5b4ab6dee27c40e714ddd325d9ea2ae41bbfe53f42279c45022862ff",
+    "scripts/auto/loop.mjs": "e70a6b0660d58d0ceafd802641713f63b9bb1648fa869c5ad26f79c751d084ba",
     "scripts/auto/policy.mjs": "32330ac2041e7c057e6769e8fd0eaa40e90914e1a760fc86e5d3aa1a962091c1"
   }
 }

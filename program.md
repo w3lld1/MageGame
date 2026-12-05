@@ -11,13 +11,15 @@ of them. The owner edits it when the loop works badly; an iteration never does.
    `.claude/memory/`. A note in your brief is how the last try of this slice ended, the judge's reasons or the owner's
    answer: do not repeat that try.
 3. Do the work of your kind, and only that:
-   - `prd`: write or change the milestone in `.claude/prds/<name>.prd.md`, with its acceptance scenarios. Give every
+   - `prd`: write or change the milestone in `.claude/prds/<name>.prd.md`, with its acceptance scenarios. The
+     milestone comes from `product.md`: take its text as the owner's, and ask (`blocked:`) where it leaves a choice. Give every
      scenario a name that will not change: the tests and the judge find it by that name.
    - `spec`: turn the milestone's scenarios into acceptance tests in new files under `tests/acceptance/`. Each test
      carries its scenario's name, which no other test has, runs, and fails on its assertion: not on an import, a
      syntax error or a timeout. The project's checklist (build, unit, lint) must still pass with the new files.
      Name the files `tests/acceptance/<name>.test.ts`: Vitest collects no other name. `tsc` checks these files too, so
-     drive the scenarios only through code that already exists (the rules simulation, the ids in `src/rules/data.ts`).
+     load a module that does not exist yet through a variable, `const mod = await import(/* @vite-ignore */ path).catch(() => null)`,
+     and assert `expect(mod).not.toBeNull()` before you use it: the test is then red on an assertion, not on an import.
    - `plan`: Skill `ponytail`, then `/ecc-plan` for the milestone. Write only `.claude/plans/<name>.plan.md`; it names
      the PRD file. Do not wait for approval and do not edit the PRD: the milestone is already approved, the loop
      tracks its status.

@@ -162,15 +162,23 @@ function pathProblems(kind, changed, policy) {
 
 /** package.json files of a deps slice that change more than dependencies: `scripts` decide what the checks run. */
 function manifestProblems(repo, base, head, changed) {
-  const rest = (sha, path) => {
-    const r = spawnSync('git', ['-C', repo, 'show', `${sha}:${path}`], { encoding: 'utf8' });
-    if (r.status !== 0) return '{}'; // not there yet
-    const { dependencies, devDependencies, optionalDependencies, peerDependencies, overrides, ...other } = JSON.parse(r.stdout);
+  // A git that fails is infra_error: read as "no file", two failures would compare equal and let the slice through.
+  const show = (sha, path) => {
+    try {
+      return git(repo, ['ls-tree', '--name-only', '-z', sha, '--', path]).split('\0')[0] === path ? git(repo, ['show', `${sha}:${path}`]) : null;
+    } catch (err) {
+      throw new Infra(`git could not read ${path} at ${sha.slice(0, 7)}: ${err.message}`);
+    }
+  };
+  const rest = (text) => {
+    if (text === null) return '{}'; // not there yet
+    const { dependencies, devDependencies, optionalDependencies, peerDependencies, overrides, ...other } = JSON.parse(text);
     return JSON.stringify(other);
   };
   return changed.filter(({ path }) => path.split('/').pop() === 'package.json').flatMap(({ status, path }) => {
+    const [before, after] = [show(base, path), show(head, path)];
     try {
-      return status !== 'D' && rest(base, path) === rest(head, path) ? [] : [`deps_beyond_dependencies:${path}`];
+      return status !== 'D' && rest(before) === rest(after) ? [] : [`deps_beyond_dependencies:${path}`];
     } catch {
       return [`deps_manifest_unreadable:${path}`]; // a package.json that does not parse
     }
@@ -178,16 +186,24 @@ function manifestProblems(repo, base, head, changed) {
 }
 
 /**
- * A project command in `cwd`, in its own process group: { ok, timedOut, died, tail }. When it ends, by itself or by
+ * A project command in `cwd`, in its own process group: { ok, timedOut, died, unstarted, tail }. When it ends, by itself or by
  * the time limit, the whole group is killed, so a server it started does not outlive the check. `died`: it never
- * started, or a signal other than our time limit ended it. Output is kept only as a tail for the report.
+ * started (`unstarted`), or a signal other than our time limit ended it. Output is kept only as a tail for the report.
  */
 function run(cmd, cwd, minutes) {
   return new Promise((done) => {
-    const child = spawn(cmd, { cwd, shell: true, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' } });
+    // Windows has no process groups: taskkill /T ends the tree, and no new console window opens for it.
+    const windows = process.platform === 'win32';
+    const child = spawn(cmd, { cwd, shell: true, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1' } });
     let tail = '';
     let timedOut = false;
     const sweep = () => {
+      if (windows) {
+        // Only while the shell lives: after it exits taskkill cannot reach the tree, and its pid may be someone else's.
+        const r = spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { encoding: 'utf8', windowsHide: true });
+        if (r.status !== 0) tail += `\ntaskkill: ${(r.stderr || r.error?.message || '').trim()}`;
+        return;
+      }
       try {
         process.kill(-child.pid, 'SIGKILL');
       } catch {
@@ -206,9 +222,18 @@ function run(cmd, cwd, minutes) {
     }
     child.on('error', (err) => {
       clearTimeout(timer);
-      done({ ok: false, timedOut: false, died: true, tail: err.message });
+      done({ ok: false, timedOut: false, died: true, unstarted: true, tail: err.message });
     });
-    child.on('exit', sweep); // before `close`: a leftover child that holds the pipes would keep `close` from coming
+    // Before `close`: a leftover child that holds the pipes would keep `close` from coming.
+    child.on('exit', () => {
+      clearTimeout(timer);
+      if (!windows) return sweep();
+      // shortcut: on Windows a process the command left behind is not killed, only let go of; the judge is for POSIX.
+      setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, 2000).unref();
+    });
     child.on('close', (code) => {
       clearTimeout(timer);
       // The shell reports a child that a signal killed as 128 + the signal's number.
@@ -229,6 +254,19 @@ async function evaluate(repo, sha, policy, side) {
     throw new Infra(`${reason} at the base ${sha.slice(0, 7)}${last ? `: ${last}` : ''}`, detail);
   };
   const killed = (name, r) => new Infra(`commands.${name} was killed or could not start at the ${side} ${sha.slice(0, 7)}`, r.tail);
+  // At the head a failed install, a timeout or a kill may be the network or the machine: one more try before it is
+  // the slice's. At the base it is infra_error at once, and a command that could not start is never the slice's.
+  const attempt = async (name, minutes, before = () => {}) => {
+    before();
+    const r = await run(policy.commands[name], dir, minutes);
+    if (r.unstarted || (side === 'base' && r.died)) throw killed(name, r);
+    const transient = r.died || r.timedOut || (name === 'install' && !r.ok);
+    if (side !== 'head' || !transient) return r;
+    before(); // what the first try left, a report above all, must not be read as the second's
+    const again = await run(policy.commands[name], dir, minutes);
+    if (again.unstarted) throw killed(name, again);
+    return again;
+  };
   const tests = git(repo, ['ls-tree', '-r', '--name-only', sha, '--', policy.acceptanceDir]).trim() !== '';
   const checks = {};
   const dir = mkdtempSync(join(tmpdir(), 'auto-judge-'));
@@ -240,21 +278,29 @@ async function evaluate(repo, sha, policy, side) {
         if (name !== 'install') checks[name] = 'not configured';
         continue;
       }
-      const r = await run(policy.commands[name], dir, minutes);
-      if (r.died) throw killed(name, r);
-      if (name !== 'install') checks[name] = r.ok ? 'ok' : r.timedOut ? 'timeout' : 'failed';
+      const r = await attempt(name, minutes);
+      if (name !== 'install') checks[name] = r.ok ? 'ok' : r.timedOut ? 'timeout' : r.died ? 'killed' : 'failed';
+      if (r.died) return { ...fail(`killed:${name}`, r.tail), checks };
       if (!r.ok) return { ...fail(name === 'install' ? 'install_failed' : `checklist_failed:${name}`, r.tail), checks };
     }
     if (!tests) return { scenarios: new Map(), checks }; // a project before its first spec
     const report = join(dir, policy.acceptanceReport);
+    const clear = () => {
+      try {
+        rmSync(report, { recursive: true, force: true }); // a report the commit carries must not be read as this run's
+        mkdirSync(dirname(report), { recursive: true }); // usually gitignored, so absent in a fresh checkout; reporters do not create it
+      } catch (err) {
+        throw Object.assign(err, { unusable: true });
+      }
+    };
+    let r;
     try {
-      rmSync(report, { recursive: true, force: true }); // a report the commit carries must not be read as this run's
-      mkdirSync(dirname(report), { recursive: true }); // usually gitignored, so absent in a fresh checkout; reporters do not create it
+      r = await attempt('acceptance', minutes, clear);
     } catch (err) {
+      if (!err.unusable) throw err;
       return { ...fail('acceptance_report_path_unusable', err.message), checks };
     }
-    const r = await run(policy.commands.acceptance, dir, minutes); // its exit code is the tests', the report is what counts
-    if (r.died) throw killed('acceptance', r);
+    if (r.died) return { ...fail('killed:acceptance', r.tail), checks };
     if (r.timedOut) return { ...fail('acceptance_timeout', r.tail), checks };
     let scenarios;
     let problem;
@@ -267,7 +313,10 @@ async function evaluate(repo, sha, policy, side) {
     } catch (err) {
       problem = `acceptance_report_unreadable:${err.message}`; // cut short, or two scenarios under one name
     }
-    return problem ? { ...fail(problem, r.tail), checks } : { scenarios, checks };
+    if (problem) return { ...fail(problem, r.tail), checks };
+    // A red exit with no red scenario: the runner failed outside the tests (an unhandled error, a broken hook).
+    if (!r.ok && ![...scenarios.values()].some((s) => s === 'fail' || s === 'error')) return { ...fail('acceptance_failed_without_a_failed_scenario', r.tail), checks };
+    return { scenarios, checks };
   } finally {
     // The cleanup must never replace the verdict: a folder that stays behind is only a warning.
     spawnSync('git', ['-C', repo, 'worktree', 'remove', '--force', dir]);
@@ -354,7 +403,11 @@ export async function judge({ kind, base, head, repo = process.cwd(), policy: po
       if (added.length === 0) result.reasons.push('spec_adds_no_scenario');
       // error = it did not get to an assertion (syntax, import, crash); pass and skip are not a red test either.
       for (const [name, status] of added) if (status !== 'fail') result.reasons.push(`spec_scenario_not_red:${name}:${status}`);
-    } else if (added.length) result.addedScenarios = added.map(([name]) => name);
+    } else if (added.length) {
+      // build, deps and simplify cannot touch the acceptance tests: a new scenario is what the runner made of an error.
+      result.addedScenarios = added.map(([name]) => name);
+      for (const [name, status] of added) if (status !== 'pass') result.reasons.push(`added_scenario_not_green:${name}:${status}`);
+    }
     // Only a scenario the base already had counts: a test the slice brought with it proves nothing.
     result.newGreen = green(now).filter((name) => was.has(name) && was.get(name) !== 'pass');
     if (kind === 'build' && result.newGreen.length === 0) result.reasons.push('no_new_green_scenario');
