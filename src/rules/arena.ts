@@ -9,8 +9,8 @@ export interface Rect {
 }
 
 export interface Arena {
-  name: string;
-  platforms: Rect[];
+  readonly name: string;
+  readonly platforms: readonly Rect[];
   /** Feet positions where the two mages start a round. */
   spawns: [{ x: number; y: number }, { x: number; y: number }];
 }
@@ -28,8 +28,9 @@ function symmetric(name: string, left: Rect[], middle: Rect[], spawn: { x: numbe
 }
 
 /** The arenas (GDD scope tier Alpha: 3 arenas). All of them are mirror images left to right, so neither side is
- * favoured. Platforms are 3 rows thick; a mage needs about 16 rows of headroom. */
-export const ARENAS: Arena[] = [
+ * favoured. Platforms are 3 rows thick; a mage needs about 16 rows of headroom. Floors stay above row 57: the bot
+ * reads anything lower as "the lava is close" (src/bot/bot.ts) and would hop all the time. */
+export const ARENAS: readonly Arena[] = [
   // Floating platforms over lava, two pillars to wall-jump from.
   symmetric('Руины', [
     { x: 8, y: 54, w: 42, h: 3 },
@@ -48,21 +49,26 @@ export const ARENAS: Arena[] = [
     { x: 46, y: 19, w: 26, h: 3 },
     { x: 4, y: 34, w: 20, h: 3 },
   ], [
-    { x: 96, y: 58, w: 48, h: 3 },
+    { x: 96, y: 57, w: 48, h: 3 },
     { x: 92, y: 38, w: 56, h: 3 },
     { x: 110, y: 18, w: 20, h: 3 },
   ], { x: 26, y: 56 }),
   // A staircase of ledges up to one high platform in the middle; open sky above.
   symmetric('Ступени', [
-    { x: 4, y: 58, w: 30, h: 3 },
-    { x: 40, y: 48, w: 24, h: 3 },
-    { x: 72, y: 38, w: 22, h: 3 },
-    { x: 8, y: 28, w: 24, h: 3 },
+    { x: 4, y: 56, w: 30, h: 3 },
+    { x: 40, y: 46, w: 24, h: 3 },
+    { x: 72, y: 36, w: 22, h: 3 },
+    { x: 8, y: 26, w: 24, h: 3 },
   ], [
-    { x: 104, y: 28, w: 32, h: 3 },
-    { x: 100, y: 60, w: 40, h: 3 },
-  ], { x: 19, y: 58 }),
+    { x: 104, y: 26, w: 32, h: 3 },
+    { x: 100, y: 57, w: 40, h: 3 },
+  ], { x: 19, y: 56 }),
 ];
+
+/** The arena of a state; an index that is not an arena reads as the first one, so the rules never throw on it. */
+export function arenaOf(s: { arena: number }): Arena {
+  return ARENAS[s.arena] ?? ARENAS[0];
+}
 
 export const BOUNDS: Rect = { x: 0, y: 0, w: ARENA.w, h: ARENA.h };
 

@@ -137,7 +137,7 @@ function showMenu(): void {
       <div class="subtitle">Глиф: дуэль магов</div>
       <div class="row"><label>Твой билд: <select id="p1">${opts(prefs.p1)}</select></label>
         <label>Соперник: <select id="p2">${opts(prefs.p2)}</select></label></div>
-      <div class="row"><label>Арена: <select id="arena"><option value="-1">Случайная</option>${ARENAS.map((a, i) => `<option value="${i}" ${i === prefs.arena ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+      <div class="row"><label>Арена: <select id="arena"><option value="-1" ${prefs.arena < 0 ? 'selected' : ''}>Случайная</option>${ARENAS.map((a, i) => `<option value="${i}" ${i === prefs.arena ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
         <label>Бот: <select id="diff">${DIFFICULTY.map((d, i) => `<option value="${i}" ${i === prefs.difficulty ? 'selected' : ''}>${d.name}</option>`).join('')}</select></label></div>
       <div class="buttons">
         <button id="vsbot" class="big">Бой с ботом</button>
@@ -246,7 +246,7 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       const builds = Array.isArray(m.builds) && m.builds.length === 2 ? m.builds.map(cleanBuild) : [];
       if (builds.length !== 2 || !builds[0] || !builds[1]) { showMessage('Хозяин прислал неверные билды', 'Обнови страницу и попробуй ещё раз.'); return; }
       started = true;
-      startBattle('online', [builds[0], builds[1]], net, typeof m.arena === 'number' ? m.arena : 0);
+      startBattle('online', [builds[0], builds[1]], net, Number.isInteger(m.arena) ? (m.arena as number) : 0);
     } else if (role === 'guest' && started && battle?.net === net && isSnapshot(m)) {
       // Blend on from what is on screen now, so an early snapshot does not make the mages jump back.
       battle.prev = battle.shown ?? battle.state;

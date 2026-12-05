@@ -1,6 +1,6 @@
 // The combat rules: one deterministic module for the client, a future room server and the bots.
 // No DOM, no Math.random: the same inputs always give the same match.
-import { ARENAS, BOUNDS, overlaps, pointIn, type Rect } from './arena.ts';
+import { ARENAS, BOUNDS, arenaOf, overlaps, pointIn, type Rect } from './arena.ts';
 import {
   ARENA, BEAM, BLOCK, DT, ELEMENT_FX, MAGE, MOD_FX, MOVEMENT, PROJECTILE, ROUND, SHIELD, ZONE,
   type Element,
@@ -174,7 +174,7 @@ function movementStat(m: Mage, key: MovementStat, base: number): number {
 }
 
 function newMage(id: number, build: Build, arena: number): Mage {
-  const spawn = ARENAS[arena].spawns[id];
+  const spawn = arenaOf({ arena }).spawns[id];
   return {
     id, build, x: spawn.x, y: spawn.y, vx: 0, vy: 0,
     hp: MAGE.hp, mana: MAGE.mana, stamina: MAGE.stamina,
@@ -213,12 +213,12 @@ function resetRound(s: State): void {
 
 /** Solid rectangles for movement and projectiles. */
 function solids(s: State): Rect[] {
-  return [...ARENAS[s.arena].platforms, ...s.blocks];
+  return [...arenaOf(s).platforms, ...s.blocks];
 }
 
 function solidAt(s: State, px: number, py: number): Rect | null {
   if (px < 0 || px >= ARENA.w || py < 0) return BOUNDS;
-  for (const r of ARENAS[s.arena].platforms) if (pointIn(px, py, r)) return r;
+  for (const r of arenaOf(s).platforms) if (pointIn(px, py, r)) return r;
   for (const b of s.blocks) if (pointIn(px, py, b)) return b;
   return null;
 }

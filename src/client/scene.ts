@@ -1,5 +1,5 @@
 // Draws the game state into the character grid: arena, lava, spells, mages, effects and the HUD.
-import { ARENAS } from '../rules/arena.ts';
+import { arenaOf } from '../rules/arena.ts';
 import { ARENA, BEAM, MAGE, ROUND, SHIELD, type Element } from '../rules/data.ts';
 import { mageCenter, type Mage, type State } from '../rules/sim.ts';
 import { spellCost, NAMES } from '../rules/spell.ts';
@@ -135,7 +135,7 @@ export class Scene {
       for (let x = 0; x < GRID.cols; x++) if (line[x] !== ' ') g.put(x, y, line[x], '#0d1019');
     }
     // Platforms: a bright top edge and a rocky body that thins out at the bottom.
-    for (const p of ARENAS[s.arena]?.platforms ?? ARENAS[0].platforms) {
+    for (const p of arenaOf(s).platforms) {
       const x0 = Math.round(p.x);
       const x1 = Math.round(p.x + p.w);
       const y0 = Math.round(row(p.y));
@@ -430,7 +430,7 @@ export class Scene {
   private banner(s: State, labels: [string, string]): void {
     let text = '';
     let sub = '';
-    if (s.phase === 'intro') { text = `РАУНД ${s.round} · ${ARENAS[s.arena]?.name ?? ''}`; sub = s.phaseT > ROUND.introTime * 0.6 ? 'БОЙ!' : 'приготовьтесь'; }
+    if (s.phase === 'intro') { text = `РАУНД ${s.round} · ${arenaOf(s).name}`; sub = s.phaseT > ROUND.introTime * 0.6 ? 'БОЙ!' : 'приготовьтесь'; }
     else if (s.phase === 'outro' || s.phase === 'over') {
       text = s.roundWinner === null ? 'НИЧЬЯ' : `РАУНД: ${labels[s.roundWinner]}`;
       if (s.matchWinner !== null) text = `ПОБЕДА: ${labels[s.matchWinner]}`;
