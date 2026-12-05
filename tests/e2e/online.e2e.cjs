@@ -54,6 +54,9 @@ const { chromium } = require('playwright');
     const [onHost, onGuest] = [await guestX(host), await guestX(guest)];
     if (!(onHost < before - 5)) throw new Error(`guest mage did not move on the host: ${before} -> ${onHost}`);
     if (Math.abs(onGuest - onHost) > 10) throw new Error(`guest view is out of sync: host ${onHost}, guest ${onGuest}`);
+    // The guest's prediction of its own mage agrees with the host once the keys are released.
+    const predicted = await guest.evaluate(() => window.__glyph()?.predicted?.mages[1].x);
+    if (typeof predicted !== 'number' || Math.abs(predicted - onHost) > 10) throw new Error(`guest prediction is off: host ${onHost}, predicted ${predicted}`);
     if (errors.length) failed = `page errors: ${errors.join('; ')}`;
   } catch (e) {
     failed = String(e);

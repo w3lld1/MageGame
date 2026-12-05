@@ -2,21 +2,27 @@
 // The host runs the rules and sends snapshots; the guest sends its input every tick and draws the snapshots.
 // There is no server yet, so the host is the authority; client prediction comes with the room server.
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
-import type { GameEvent, Input, State } from '../rules/sim.ts';
+import { NO_INPUT, step, type GameEvent, type Input, type State } from '../rules/sim.ts';
 import { ARENA } from '../rules/data.ts';
 import { validateBuild, type Build } from '../rules/spell.ts';
 
 export type NetMessage =
   | { t: 'hello'; build: Build }
   | { t: 'start'; builds: [Build, Build] }
-  | { t: 'in'; input: Input }
-  | { t: 'snap'; state: State; events: GameEvent[] };
+  /** `seq` numbers the guest's inputs; the host echoes the last one it applied as `ack` for the guest's prediction. */
+  | { t: 'in'; input: Input; seq: number }
+  | { t: 'snap'; state: State; events: GameEvent[]; ack: number };
 
 const PREFIX = 'glyph-duel-';
 
 const num = (v: unknown, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
 
 /** The peer is not trusted: an input is rebuilt field by field, out-of-range numbers are clamped. */
+/** The input number from a peer message: a non-negative integer, or 0. */
+export function cleanSeq(raw: unknown): number {
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
+}
+
 export function cleanInput(raw: unknown): Input {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const cast = Array.isArray(r.cast) ? r.cast : [];
@@ -99,6 +105,16 @@ export interface Room {
   link: Promise<Link>;
   /** Stops waiting and frees the room code. */
   cancel(): void;
+}
+
+/** Guest prediction: the host's snapshot plus the guest's inputs it has not applied yet, run through the same rules
+ * (the host's mage is assumed idle). The guest draws only its own mage from it, so the mage answers the keys at once
+ * instead of a round trip later. The snapshot is not changed. */
+export function predict(auth: State, unacked: { input: Input }[]): State {
+  const p = structuredClone(auth);
+  const hostIdle: Input = { ...NO_INPUT, cast: [false, false, false, false] };
+  for (const u of unacked) step(p, [hostIdle, u.input]);
+  return p;
 }
 
 /** Opens a room; `link` resolves when a guest connects. `onReady` runs once the broker accepted the code. */
