@@ -2,7 +2,7 @@
 import { createBot, type Bot } from '../bot/bot.ts';
 import { DT } from '../rules/data.ts';
 import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
-import { PRESETS, type Build } from '../rules/spell.ts';
+import { PRESETS, decodeBuild, type Build } from '../rules/spell.ts';
 import { Sound, hitStopFor } from './audio.ts';
 import { addEvents, newStats, statRows, type MatchStats } from './stats.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
@@ -478,7 +478,16 @@ function tick(now: number): void {
 // The online end-to-end test reads the battle state through this hook; only its build (local broker) has it.
 if (import.meta.env.VITE_PEER_HOST) Object.assign(window, { __glyph: () => battle && { mode: battle.mode, state: battle.state, predicted: battle.net?.pred.state ?? null } });
 
-const room = new URLSearchParams(location.search).get('room');
+const params = new URLSearchParams(location.search);
+const room = params.get('room');
+const sharedCode = params.get('build');
 if (room && /^[a-z0-9]{4,12}$/.test(room)) joinFromUrl(room);
-else showMenu();
+else if (sharedCode !== null) {
+  // A friend's build link: open it in the builder, where it can be saved; the address goes back to the plain page.
+  history.replaceState(null, '', location.pathname);
+  showMenu(); // starts the demo fight behind the builder, as when the builder is opened from the menu
+  const shared = decodeBuild(sharedCode, `Билд ${sharedCode.trim()}`);
+  if (shared) openBuilder(overlay, showMenu, shared, 'Билд друга открыт по ссылке: сохрани его, чтобы играть им');
+  else openBuilder(overlay, showMenu, undefined, 'Ссылка на билд не подходит: код испорчен');
+} else showMenu();
 requestAnimationFrame(frame);

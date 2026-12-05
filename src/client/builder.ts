@@ -1,6 +1,6 @@
 // The build screen: 4 spells from parts + one movement, 12 modifier points, presets, saved builds and build codes.
 import { BUILD_BUDGET, ELEMENTS, FORMS, MAX_MODS, MOD_COST, MODS, MOVEMENTS } from '../rules/data.ts';
-import { NAMES, PRESETS, buildPoints, decodeBuild, encodeBuild, spellCost, validateBuild, type Build } from '../rules/spell.ts';
+import { NAMES, PRESETS, buildLink, buildPoints, decodeBuild, encodeBuild, spellCost, validateBuild, type Build } from '../rules/spell.ts';
 
 const KEY = 'glyph.builds';
 
@@ -54,9 +54,9 @@ const FORM_HINT: Record<string, string> = {
 const ELEMENT_HINT: Record<string, string> = { fire: 'горение, плавит лёд', ice: 'замедление, крепкие блоки', lightning: 'скорость, сбивает парение' };
 
 /** Renders the builder into `root`. `onDone` returns to the menu. */
-export function openBuilder(root: HTMLElement, onDone: () => void, start?: Build): void {
+export function openBuilder(root: HTMLElement, onDone: () => void, start?: Build, note = ''): void {
   let b: Build = clone(start ?? PRESETS[0]);
-  let message = '';
+  let message = note;
   const render = (): void => {
     const pts = buildPoints(b);
     const errors = validateBuild(b);
@@ -94,6 +94,7 @@ export function openBuilder(root: HTMLElement, onDone: () => void, start?: Build
         <div class="row">
           <span>Код билда: <code id="code">${errors.length ? '—' : encodeBuild(b)}</code></span>
           <button id="copy" ${errors.length ? 'disabled' : ''}>Скопировать</button>
+          <button id="link" ${errors.length ? 'disabled' : ''}>Ссылка</button>
           <input id="import" placeholder="вставь код друга" maxlength="9" size="12">
           <button id="load">Открыть</button>
         </div>
@@ -141,6 +142,16 @@ export function openBuilder(root: HTMLElement, onDone: () => void, start?: Build
         message = `Код ${code} скопирован`;
       } catch {
         message = `Скопируй код вручную: ${code}`;
+      }
+      render();
+    });
+    q('link')?.addEventListener('click', async () => {
+      const link = buildLink(location.href, b);
+      try {
+        await navigator.clipboard.writeText(link);
+        message = 'Ссылка на билд скопирована: друг откроет её и увидит билд в конструкторе';
+      } catch {
+        message = `Скопируй ссылку вручную: ${link}`;
       }
       render();
     });
