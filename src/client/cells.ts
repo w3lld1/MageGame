@@ -1,7 +1,22 @@
 // A character buffer: one ASCII character, a colour and an optional background per cell, plus additive light that
 // `resolve` turns into density characters. No DOM: the scene builds frames in it, the grid draws them.
 
+import { CELL_ASPECT } from './camera.ts';
+
 const RAMP = ' .,:-=+*#%@';
+
+/** '#rgb' or '#rrggbb' as [r, g, b]. */
+function rgb(hex: string): number[] {
+  const h = hex.length === 4 ? hex.slice(1).replace(/./g, '$&$&') : hex.slice(1, 7);
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+}
+
+/** Colour `a` moved the share `t` (0..1) towards colour `b`. */
+function mix(a: string, b: string, t: number): string {
+  const x = rgb(a);
+  const y = rgb(b);
+  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
 
 export class Cells {
   readonly cols: number;
@@ -68,15 +83,29 @@ export class Cells {
     this.light[i] += amount;
   }
 
+  /** Light on a round spot of `radius` rows around (x, y), fading to nothing at the edge. Columns reach
+   * `CELL_ASPECT` times further, since a cell is that much taller than wide. */
+  addGlow(x: number, y: number, radius: number, amount: number, color: string): void {
+    const rx = radius * CELL_ASPECT;
+    for (let dy = -Math.floor(radius); dy <= radius; dy++) {
+      for (let dx = -Math.floor(rx); dx <= rx; dx++) {
+        const d = Math.hypot(dx / CELL_ASPECT, dy) / radius;
+        if (d < 1) this.addLight(x + dx, y + dy, amount * (1 - d), color);
+      }
+    }
+  }
+
   /** Applies the light: an empty lit cell, or any cell under strong light, gets a density character in the light
-   * colour. The light is used up, so a second call without new light changes nothing. */
+   * colour; a lit char keeps its shape and has its colour mixed towards the light colour. The light is used up, so
+   * a second call without new light changes nothing. */
   resolve(): void {
     for (let i = 0; i < this.light.length; i++) {
       const l = this.light[i];
-      if (l > 0.06 && (this.ch[i] === ' ' || l > 1.4)) {
+      if (l <= 0.06) continue;
+      if (this.ch[i] === ' ' || l > 1.4) {
         this.ch[i] = RAMP[Math.min(RAMP.length - 1, Math.max(1, Math.floor(l * 3.2)))];
         this.fg[i] = this.lightColor[i];
-      }
+      } else this.fg[i] = mix(this.fg[i], this.lightColor[i], Math.min(0.7, l * 0.5));
     }
     this.light.fill(0);
   }

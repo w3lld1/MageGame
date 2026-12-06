@@ -29,7 +29,34 @@ describe('Cells', () => {
     expect(c.ch[0]).toBe(':');
     expect(c.fg[0]).toBe('#ff0000');
     expect(c.ch[1]).toBe('@');
-    expect(c.fg[1]).toBe('#ffffff');
+  });
+
+  it('light mixes the colour of a lit char towards the light colour, more light mixes more', () => {
+    const c = new Cells(3, 1);
+    c.put(0, 0, '@', '#ffffff');
+    c.put(1, 0, '@', '#fff');
+    c.put(2, 0, '@', '#ffffff');
+    c.addLight(0, 0, 0.2, '#000000');
+    c.addLight(1, 0, 1, '#000000');
+    c.resolve();
+    expect(c.ch.join('')).toBe('@@@');
+    const red = (fg: string) => parseInt(fg.slice(1, 3), 16);
+    expect(red(c.fg[0])).toBeLessThan(255);
+    expect(red(c.fg[1])).toBeLessThan(red(c.fg[0]));
+    expect(c.fg[2]).toBe('#ffffff');
+  });
+
+  it('addGlow lights a round spot that fades with distance', () => {
+    const c = new Cells(21, 9);
+    c.addGlow(10, 4, 3, 1, '#ff0000');
+    const at = (x: number, y: number) => c.light[y * c.cols + x];
+    expect(at(10, 4)).toBeCloseTo(1);
+    expect(at(10, 3)).toBeGreaterThan(at(10, 2));
+    expect(at(10, 2)).toBeGreaterThan(0);
+    expect(at(10, 0)).toBe(0);
+    // A cell is about twice as tall as wide, so the spot reaches further across than up.
+    expect(at(14, 4)).toBeGreaterThan(0);
+    expect(c.lightColor[11 + 4 * c.cols]).toBe('#ff0000');
   });
 
   it('strong light replaces a char, faint light stays dark, the dimmest lit cell is a dot', () => {

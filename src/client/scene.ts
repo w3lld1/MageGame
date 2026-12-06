@@ -228,9 +228,11 @@ export class Scene {
         }
       }
     }
-    // Heat glow above the lava.
-    for (let x = 0; x < g.cols; x += 1) {
-      if (Math.sin(this.wx(x) * 1.7 + this.t * 5) > 0.7) g.addLight(x, top - 1, 0.25, '#ff7a1a');
+    // Heat glow above the lava: four rows, fading upwards, flickering along the surface.
+    for (let x = 0; x < g.cols; x++) {
+      const flicker = Math.sin(this.wx(x) * 1.7 + this.t * 5);
+      if (flicker < -0.5) continue;
+      for (let d = 1; d <= 4; d++) g.addLight(x, top - d, (0.45 + 0.2 * flicker) * (1 - (d - 1) / 4), '#ff7a1a');
     }
   }
 
@@ -277,7 +279,8 @@ export class Scene {
       }
       const rune = ['<*>', '{o}', '[#]'][Math.floor(this.t * 6) % 3];
       g.text(Math.round(this.cx(z.x)) - 1, Math.round(this.cy(z.y)), rune, armed ? col[0] : col[2]);
-      if (z.fuse < 0.8) g.addLight(this.cx(z.x), this.cy(z.y), 2, col[1]);
+      g.addGlow(this.cx(z.x), this.cy(z.y), armed ? 3 : 2, armed ? 0.4 + 0.2 * pulse : 0.25, col[2]);
+      if (z.fuse < 0.8) g.addGlow(this.cx(z.x), this.cy(z.y), 4, 1.2, col[1]);
     }
   }
 
@@ -326,8 +329,7 @@ export class Scene {
         const c = this.cx(x);
         const r = this.cy(y + jag);
         this.grid.put(c, r, Math.abs(dy) > 0.7 ? '|' : '=', k > 0.5 ? col[0] : col[1]);
-        this.grid.addLight(c, r - 1, 0.8 * k, col[2]);
-        this.grid.addLight(c, r + 1, 0.8 * k, col[2]);
+        if (Math.floor(d / 0.7) % 3 === 0) this.grid.addGlow(c, r, 2, 0.35 * k, col[2]);
       }
     }
   }
@@ -353,8 +355,7 @@ export class Scene {
       const c = this.cx(p.x);
       const r = this.cy(p.y);
       this.grid.put(c, r, ch, col[0]);
-      this.grid.addLight(c + 1, r, 0.5, col[1]);
-      this.grid.addLight(c - 1, r, 0.5, col[1]);
+      this.grid.addGlow(c, r, 3, 0.8, col[1]);
     }
   }
 
