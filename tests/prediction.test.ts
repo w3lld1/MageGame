@@ -22,6 +22,18 @@ describe('guest prediction state', () => {
     expect(p.state!.mages[1].x).toBeLessThan(x0);
     expect(p.unacked).toHaveLength(10);
   });
+  it('in seat 0 local inputs move mage 0 and ownMage draws mage 0', () => {
+    const p = newPrediction(0);
+    const auth = fight();
+    snapshot(p, auth, 0, undefined);
+    const x0 = auth.mages[0].x;
+    for (let i = 0; i < 10; i++) localInput(p, { ...still(), mx: -1 }, still());
+    expect(p.state!.mages[0].x).toBeLessThan(x0);
+    expect(p.state!.mages[1].x).toBe(auth.mages[1].x);
+    const own = ownMage(p, { ...auth.mages[0], hp: 9 }, 1)!;
+    expect(own.hp).toBe(9);
+    expect(own.x).toBeCloseTo(p.state!.mages[0].x, 9);
+  });
   it('a snapshot keeps the mage where it is drawn and lets the difference fade; a respawn-size jump does not fade', () => {
     const p = newPrediction();
     const auth = fight();

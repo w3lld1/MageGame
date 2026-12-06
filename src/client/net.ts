@@ -1,12 +1,12 @@
 // Online duel by link (GDD step 5, first cut): peer to peer over WebRTC through the public PeerJS broker.
 // The host runs the rules and sends snapshots; the guest sends its input every tick and draws the snapshots.
 // There is no server yet, so the host is the authority. The guest predicts its own mage from the last snapshot and the
-// inputs the host has not applied yet (`predict`); the host applies the guest's inputs one per step (`takeInput`).
+// inputs the host has not applied yet (`predict` in prediction.ts); the host applies the guest's inputs one per step (`takeInput`).
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
-import { NO_INPUT, step, type GameEvent, type Input, type State } from '../rules/sim.ts';
+import type { GameEvent, Input, State } from '../rules/sim.ts';
 import { ARENAS } from '../rules/arena.ts';
 import type { Build } from '../rules/spell.ts';
-import { roomCode, type Queued } from '../rules/clean.ts';
+import { roomCode } from '../rules/clean.ts';
 
 /** Raised whenever the messages change, so peers on different builds refuse each other with a clear message. */
 export const PROTOCOL = 3;
@@ -86,21 +86,6 @@ export interface Room {
   link: Promise<Link>;
   /** Stops waiting and frees the room code. */
   cancel(): void;
-}
-
-/** Guest: the inputs the host has not stepped yet, after a snapshot that acknowledges `ack`. */
-export function unconfirmed(unacked: Queued[], ack: number): Queued[] {
-  return unacked.filter((u) => u.seq > ack);
-}
-
-/** Guest prediction: the host's snapshot plus the guest's inputs it has not applied yet, run through the same rules
- * (the host's mage is assumed idle). The guest draws only its own mage from it, so the mage answers the keys at once
- * instead of a round trip later. The snapshot is not changed. */
-export function predict(auth: State, unacked: Queued[]): State {
-  const p = structuredClone(auth);
-  const hostIdle: Input = { ...NO_INPUT, cast: [false, false, false, false] };
-  for (const u of unacked) step(p, [hostIdle, u.input]);
-  return p;
 }
 
 /** Opens a room; `link` resolves when a guest connects. `onReady` runs once the broker accepted the code. */
