@@ -37,9 +37,9 @@ async function client(port: number) {
   return { ws, msgs, state, send: (m: unknown) => ws.send(JSON.stringify(m)) };
 }
 
-async function server(): Promise<RoomServer> {
+async function server(limits?: Partial<typeof LIMITS>): Promise<RoomServer> {
   let i = 0;
-  const s = await startServer({ port: 0, manual: true, makeCode: () => `r${++i}` });
+  const s = await startServer({ port: 0, manual: true, makeCode: () => `r${++i}`, limits });
   servers.push(s);
   return s;
 }
@@ -100,5 +100,59 @@ describe('room server', () => {
     expect(await until(() => c.state.closed)).toBe(true);
     expect(c.msgs).toEqual([expect.objectContaining({ t: 'refused', error: 'bad-version' })]);
     expect(s.rooms()).toBe(0);
+  });
+
+  async function duel(s: RoomServer) {
+    const p0 = await client(s.port);
+    p0.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
+    await until(() => p0.msgs.some((m) => m.t === 'seat'));
+    const p1 = await client(s.port);
+    p1.send({ t: 'join', v: PROTOCOL, code: 'r1', build: PRESETS[1] });
+    await until(() => p1.msgs.some((m) => m.t === 'seat'));
+    return { p0, p1 };
+  }
+
+  it('sends one left when an oversized message closes seat 1 in the intro (error and close both fire)', async () => {
+    const s = await server();
+    const { p0, p1 } = await duel(s);
+    s.step(2);
+    await until(() => p0.msgs.some((m) => m.t === 'snap'));
+    p1.ws.send('x'.repeat(LIMITS.maxMessageBytes + 1));
+    expect(await until(() => p1.state.closed)).toBe(true);
+    await until(() => p0.msgs.some((m) => m.t === 'left'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(p0.msgs.filter((m) => m.t === 'left')).toEqual([{ t: 'left', v: PROTOCOL, seat: 0, status: 'waiting' }]);
+    expect(p0.state.closed).toBe(false);
+    expect(s.rooms()).toBe(1);
+    const c = await client(s.port);
+    c.send({ t: 'join', v: PROTOCOL, code: 'r1', build: PRESETS[2] });
+    expect(await until(() => c.msgs.some((m) => m.t === 'seat' && m.seat === 1))).toBe(true);
+  });
+
+  it('closes the room once both players of a finished match leave', async () => {
+    const s = await server();
+    const { p0, p1 } = await duel(s);
+    s.step(120);
+    p0.ws.close();
+    await until(() => p1.msgs.some((m) => m.t === 'left'));
+    expect(p1.msgs.find((m) => m.t === 'left')).toMatchObject({ seat: 1, status: 'over' });
+    expect(s.rooms()).toBe(1);
+    p1.ws.close();
+    expect(await until(() => s.rooms() === 0)).toBe(true);
+  });
+
+  it('counts the wait anew for a room that went back to waiting', async () => {
+    const s = await server({ waitTicks: 10 });
+    const { p0, p1 } = await duel(s);
+    s.step(8); // more than half the wait passes in the intro: it must not count
+    p1.ws.close();
+    await until(() => p0.msgs.some((m) => m.t === 'left'));
+    s.step(10);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(p0.msgs.some((m) => m.t === 'refused')).toBe(false);
+    expect(s.rooms()).toBe(1);
+    s.step(1);
+    expect(await until(() => p0.msgs.some((m) => m.t === 'refused' && m.error === 'expired'))).toBe(true);
+    expect(await until(() => s.rooms() === 0)).toBe(true);
   });
 });

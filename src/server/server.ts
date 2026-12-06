@@ -35,6 +35,7 @@ interface Conn {
 interface Entry {
   room: Room;
   conns: [Conn | null, Conn | null];
+  waited: number; // server ticks spent in waiting since the room last entered it
 }
 
 const MESSAGES: Record<Exclude<Refusal, RoomError>, string> = {
@@ -73,13 +74,17 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     }
     if (msg.t === 'create' || msg.t === 'join') {
       if (conn.seat !== null) return;
+      if (msg.t === 'create' && rooms.size >= limits.maxRooms) {
+        send(conn, { t: 'refused', v: PROTOCOL, error: 'busy', message: MESSAGES.busy });
+        return;
+      }
       const entry = msg.t === 'create' ? lobby.create(msg.build, msg.arena) : lobby.join(msg.code, msg.build);
       if (!entry.ok) {
         send(conn, { t: 'refused', v: PROTOCOL, error: entry.error, message: entry.message });
         return;
       }
       // The lobby just seated this player, so the room and (for seat 1) its entry exist.
-      if (entry.seat === 0) rooms.set(entry.code, { room: lobby.room(entry.code) as Room, conns: [conn, null] });
+      if (entry.seat === 0) rooms.set(entry.code, { room: lobby.room(entry.code) as Room, conns: [conn, null], waited: 0 });
       else (rooms.get(entry.code) as Entry).conns[1] = conn;
       conn.code = entry.code;
       conn.seat = entry.seat;
@@ -93,10 +98,39 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     }
   };
 
+  /** The connection is gone. Idempotent: an oversized message fires both 'error' and 'close' on one socket. */
+  const detach = (conn: Conn): void => {
+    const { code, seat } = conn;
+    if (code === null || seat === null) return;
+    conn.code = null;
+    conn.seat = null;
+    const entry = rooms.get(code);
+    if (!entry) return;
+    entry.conns[seat] = null;
+    entry.room.leave(seat);
+    if (lobby.room(code) === null) {
+      rooms.delete(code);
+      return;
+    }
+    const status = entry.room.status();
+    if (status === 'waiting') {
+      // The fight was called off in the intro: the one who stays holds seat 0, and the room reset its seqs.
+      entry.conns = [entry.conns[0] ?? entry.conns[1], null];
+    }
+    const other = entry.conns[0] ?? entry.conns[1];
+    if (!other) return;
+    if (status === 'waiting') {
+      other.seat = 0;
+      other.lastSeq = 0;
+    }
+    send(other, { t: 'left', v: PROTOCOL, seat: other.seat as Seat, status });
+  };
+
   wss.on('connection', (ws) => {
-    // Before anything else: ws emits 'error' on an oversized message, and an unhandled 'error' kills the process.
-    ws.on('error', () => {});
     const conn: Conn = { ws, code: null, seat: null, lastSeq: 0 };
+    // Before anything else: ws emits 'error' on an oversized message, and an unhandled 'error' kills the process.
+    ws.on('error', () => detach(conn));
+    ws.on('close', () => detach(conn));
     ws.on('message', (data) => {
       received++;
       let msg: unknown;
@@ -110,7 +144,21 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
   });
 
   const tickAll = (): void => {
-    for (const { room, conns } of rooms.values()) {
+    for (const [code, entry] of rooms) {
+      const { room, conns } = entry;
+      entry.waited = room.status() === 'waiting' ? entry.waited + 1 : 0;
+      if (entry.waited > limits.waitTicks) {
+        room.leave(0); // alone before a fight: the lobby drops the room
+        rooms.delete(code);
+        const creator = conns[0];
+        if (creator) {
+          creator.code = null;
+          creator.seat = null;
+          send(creator, { t: 'refused', v: PROTOCOL, error: 'expired', message: MESSAGES.expired });
+          creator.ws.close();
+        }
+        continue;
+      }
       const snap = room.tick();
       if (!snap) continue;
       for (const i of [0, 1] as const) {
