@@ -2,6 +2,7 @@
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WebSocket as WsClient } from 'ws';
 import { NO_INPUT } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
 import { LIMITS, type Limits } from '../src/server/limits.ts';
@@ -197,6 +198,91 @@ describe('room server', () => {
     expect(p1.msgs).toEqual([{ t: 'seat', v: PROTOCOL, code: 'r1', seat: 1 }]);
     expect(s.rooms()).toBe(1);
   });
+  it('drops a message of unknown type without v and keeps the connection', async () => {
+    const s = await server();
+    const c = await client(s.port);
+    for (const junk of [{ t: 'zzz' }, {}, []]) c.send(junk);
+    c.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
+    expect(await until(() => c.msgs.some((m) => m.t === 'seat'))).toBe(true);
+    expect(c.msgs).toEqual([{ t: 'seat', v: PROTOCOL, code: 'r1', seat: 0 }]);
+    expect(c.state.closed).toBe(false);
+  });
+
+  it('closes a connection that sends more than maxMessagesPerTick between two ticks', async () => {
+    const s = await server({ maxMessagesPerTick: 5 });
+    const { p0, p1 } = await duel(s);
+    s.step(1);
+    for (let i = 1; i <= 5; i++) p1.send({ t: 'in', v: PROTOCOL, seq: i, input: NO_INPUT });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(p1.state.closed).toBe(false);
+    p1.send({ t: 'in', v: PROTOCOL, seq: 6, input: NO_INPUT });
+    expect(await until(() => p1.state.closed)).toBe(true);
+    expect(await until(() => p0.msgs.some((m) => m.t === 'left'))).toBe(true);
+  });
+
+  it('skips a snapshot for a client whose send buffer is over maxBufferedBytes', async () => {
+    const s = await server({ maxBufferedBytes: -1 });
+    const { p0, p1 } = await duel(s);
+    s.step(4);
+    await new Promise((r) => setTimeout(r, 50));
+    expect([...p0.msgs, ...p1.msgs].some((m) => m.t === 'snap')).toBe(false);
+  });
+
+  it('terminates a client that does not answer the heartbeat', async () => {
+    const s = await startServer({ port: 0, manual: true, limits: { heartbeatMs: 30 } });
+    servers.push(s);
+    const deaf = new WsClient(`ws://127.0.0.1:${s.port}`, { autoPong: false });
+    let closed = false;
+    deaf.on('close', () => { closed = true; });
+    await new Promise((ok) => deaf.on('open', ok));
+    deaf.send(JSON.stringify({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 }));
+    expect(await until(() => s.rooms() === 1)).toBe(true);
+    expect(await until(() => closed, 2000)).toBe(true);
+    expect(await until(() => s.rooms() === 0)).toBe(true);
+  });
+
+  it('closes a connection that never takes a seat, but keeps a seated one', async () => {
+    const s = await startServer({ port: 0, manual: true, limits: { heartbeatMs: 30 } });
+    servers.push(s);
+    const idle = await client(s.port);
+    const seated = await client(s.port);
+    seated.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
+    expect(await until(() => idle.state.closed, 2000)).toBe(true);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(seated.state.closed).toBe(false);
+  });
+
+  it('resets the seq of the one who stays after a call-off', async () => {
+    const s = await server();
+    const { p0, p1 } = await duel(s);
+    const before = s.received();
+    p1.send({ t: 'in', v: PROTOCOL, seq: 9000, input: NO_INPUT });
+    await until(() => s.received() > before);
+    p0.ws.close();
+    expect(await until(() => p1.msgs.some((m) => m.t === 'left'))).toBe(true);
+    const p2 = await client(s.port);
+    p2.send({ t: 'join', v: PROTOCOL, code: 'r1', build: PRESETS[2] });
+    expect(await until(() => p2.msgs.some((m) => m.t === 'seat'))).toBe(true);
+    const sent = s.received();
+    p1.send({ t: 'in', v: PROTOCOL, seq: LIMITS.seqJump, input: NO_INPUT });
+    await until(() => s.received() > sent);
+    s.step(2);
+    expect(await until(() => p1.msgs.some((m) => m.t === 'snap'))).toBe(true);
+    const snap = p1.msgs.find((m) => m.t === 'snap');
+    expect(snap?.t === 'snap' && snap.ack).toBe(0);
+  });
+
+  it('expires the room for the player moved to seat 0', async () => {
+    const s = await server({ waitTicks: 5 });
+    const { p0, p1 } = await duel(s);
+    p0.ws.close();
+    expect(await until(() => p1.msgs.some((m) => m.t === 'left'))).toBe(true);
+    s.step(6);
+    expect(await until(() => p1.msgs.some((m) => m.t === 'refused' && m.error === 'expired'))).toBe(true);
+    expect(await until(() => p1.state.closed)).toBe(true);
+    expect(s.rooms()).toBe(0);
+  });
+
   it('ticks by itself at TICK_RATE without manual and stops after close', async () => {
     const set = vi.spyOn(globalThis, 'setInterval');
     const s = await startServer({ port: 0, makeCode: () => 'auto' });

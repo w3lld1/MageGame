@@ -3,12 +3,12 @@
 import { WebSocketServer, type WebSocket as Socket } from 'ws';
 import { cleanSeq } from '../rules/clean.ts';
 import { TICK_RATE } from '../rules/data.ts';
-import { LIMITS, type Limits } from './limits.ts';
+import { DEFAULT_PORT, LIMITS, type Limits } from './limits.ts';
 import { PROTOCOL, type Refusal, type ServerMessage } from './protocol.ts';
 import { createLobby, type Room, type RoomError, type Seat } from './room.ts';
 
 export interface ServerOptions {
-  port?: number; // 0 = a free port; 8787 by default
+  port?: number; // 0 = a free port; DEFAULT_PORT by default
   manual?: boolean; // true: no timer, step() moves the ticks
   makeCode?: () => string; // as in createLobby: tests pass codes without randomness
   limits?: Partial<Limits>; // tests narrow the limits, LIMITS by default
@@ -31,6 +31,9 @@ interface Conn {
   code: string | null;
   seat: Seat | null;
   lastSeq: number;
+  messages: number; // since the last server tick
+  alive: boolean; // answered the last ping
+  seen: boolean; // a heartbeat has passed since the connection opened
 }
 
 interface Entry {
@@ -46,7 +49,7 @@ const MESSAGES: Record<Exclude<Refusal, RoomError>, string> = {
 };
 
 /** Lag in tick periods past which the timer drops the backlog instead of catching up. */
-export const MAX_CATCH_UP = 5;
+export const MAX_CATCH_UP = LIMITS.maxCatchUp;
 
 /** Ticks owed by the clock at `now` and the next due time: a late interval catches up so the game keeps its pace,
  * but a lag over MAX_CATCH_UP periods (a stalled process) drops the backlog and resyncs instead of bursting. */
@@ -62,9 +65,10 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
   const limits: Limits = { ...LIMITS, ...options.limits };
   const lobby = createLobby(options.makeCode);
   const rooms = new Map<string, Entry>();
+  const conns = new Set<Conn>();
   let received = 0;
 
-  const wss = new WebSocketServer({ port: options.port ?? 8787, maxPayload: limits.maxMessageBytes });
+  const wss = new WebSocketServer({ port: options.port ?? DEFAULT_PORT, maxPayload: limits.maxMessageBytes });
   await new Promise<void>((ok, fail) => {
     wss.once('listening', () => {
       wss.off('error', fail);
@@ -80,6 +84,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
   };
 
   const handle = (conn: Conn, msg: Record<string, unknown>): void => {
+    if (msg.t !== 'create' && msg.t !== 'join' && msg.t !== 'in') return; // junk is dropped, the connection stays
     if (msg.v !== PROTOCOL) {
       send(conn, { t: 'refused', v: PROTOCOL, error: 'bad-version', message: MESSAGES['bad-version'] });
       conn.ws.close();
@@ -97,10 +102,11 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
         return;
       }
       // The lobby just seated this player, so the room and (for seat 1) its entry exist.
-      if (entry.seat === 0) {
-        rooms.set(entry.code, { room: lobby.room(entry.code) as Room, conns: [conn, null], waited: 0 });
-      }
-      else (rooms.get(entry.code) as Entry).conns[1] = conn;
+      const room = lobby.room(entry.code);
+      const joined = rooms.get(entry.code);
+      if (entry.seat === 0 && room) rooms.set(entry.code, { room, conns: [conn, null], waited: 0 });
+      else if (entry.seat === 1 && joined) joined.conns[1] = conn;
+      else throw new Error(`seated in room ${entry.code} that the server does not hold`); // guard drops the room
       conn.code = entry.code;
       conn.seat = entry.seat;
       send(conn, { t: 'seat', v: PROTOCOL, code: entry.code, seat: entry.seat });
@@ -134,23 +140,35 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
       entry.conns = [entry.conns[0] ?? entry.conns[1], null];
       entry.waited = 0;
     }
-    const left: Seat = entry.conns[0] ? 0 : 1;
-    const other = entry.conns[left];
+    const stays: Seat = entry.conns[0] ? 0 : 1;
+    const other = entry.conns[stays];
     if (!other) return;
     if (status === 'waiting') {
       other.seat = 0;
       other.lastSeq = 0;
     }
-    send(other, { t: 'left', v: PROTOCOL, seat: left, status });
+    send(other, { t: 'left', v: PROTOCOL, seat: stays, status });
   };
 
   wss.on('connection', (ws) => {
-    const conn: Conn = { ws, code: null, seat: null, lastSeq: 0 };
+    const conn: Conn = { ws, code: null, seat: null, lastSeq: 0, messages: 0, alive: true, seen: false };
+    conns.add(conn);
     // Before anything else: ws emits 'error' on an oversized message, and an unhandled 'error' kills the process.
-    ws.on('error', () => guard(conn, () => detach(conn)));
-    ws.on('close', () => guard(conn, () => detach(conn)));
+    ws.on('error', (err) => {
+      if ((err as { code?: string }).code !== 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH') console.warn('glyph server: socket error:', err);
+      guard(conn, () => detach(conn));
+    });
+    ws.on('pong', () => { conn.alive = true; });
+    ws.on('close', () => {
+      conns.delete(conn);
+      guard(conn, () => detach(conn));
+    });
     ws.on('message', (data) => {
       received++;
+      if (++conn.messages > limits.maxMessagesPerTick) {
+        ws.close(1008, 'too many messages');
+        return;
+      }
       let msg: unknown;
       try {
         msg = JSON.parse(String(data));
@@ -211,11 +229,12 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     if (!snap) return;
     for (const i of [0, 1] as const) {
       const conn = conns[i];
-      if (conn) send(conn, { t: 'snap', v: PROTOCOL, state: snap.state, events: snap.events, ack: snap.ack[i] });
+      if (conn && conn.ws.bufferedAmount <= limits.maxBufferedBytes) send(conn, { t: 'snap', v: PROTOCOL, state: snap.state, events: snap.events, ack: snap.ack[i] });
     }
   };
 
   const tickAll = (): void => {
+    for (const conn of conns) conn.messages = 0;
     for (const [code, entry] of rooms) {
       try {
         tickRoom(code, entry);
@@ -235,6 +254,20 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
         for (let i = 0; i < next.ticks; i++) tickAll();
       }, period / 2);
 
+  // A half-open connection never fires 'close': no pong by the next ping ends it. So does a socket that never takes
+  // a seat, which would otherwise hold a connection for nothing.
+  const heartbeat = setInterval(() => {
+    for (const conn of conns) {
+      if (!conn.alive || (conn.seen && conn.seat === null)) {
+        conn.ws.terminate();
+        continue;
+      }
+      conn.alive = false;
+      conn.seen = true;
+      conn.ws.ping();
+    }
+  }, limits.heartbeatMs);
+
   const address = wss.address();
   return {
     port: typeof address === 'object' && address ? address.port : 0,
@@ -245,6 +278,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     rooms: () => rooms.size,
     close() {
       clearInterval(timer);
+      clearInterval(heartbeat);
       for (const ws of wss.clients) ws.terminate();
       return new Promise<void>((ok, fail) => wss.close((err) => (err ? fail(err) : ok())));
     },
