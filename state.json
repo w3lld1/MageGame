@@ -29,6 +29,13 @@
       "id": "m4-look-plan",
       "kind": "plan",
       "milestone": "m4-look"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m4-look-cells",
+      "kind": "build",
+      "milestone": "m4-look"
     }
   ],
   "paused": null
