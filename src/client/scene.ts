@@ -4,6 +4,7 @@ import { ARENA, BEAM, MAGE, ROUND, SHIELD, type Element, type Form } from '../ru
 import { mageCenter, type Mage, type State } from '../rules/sim.ts';
 import { spellCost, NAMES } from '../rules/spell.ts';
 import { ELEMENT_COLOR, type Fx } from './fx.ts';
+import { arenaLook, backdropLayers } from './backdrop.ts';
 import { Cells } from './cells.ts';
 import { CELL_ASPECT, CELL_WU, follow, newCamera, toCell, type Screen, type View } from './camera.ts';
 import { HAND, SPRITE_H, SPRITE_W, mageFrame, mirror, staffChars, type Pose, type Role } from './sprites.ts';
@@ -62,16 +63,13 @@ export function stepLanding(a: Pick<Anim, 'landT' | 'wasAir'>, m: Mage, dt: numb
   a.wasAir = !m.grounded && m.hp > 0;
 }
 
-export const BG = '#06070b';
+export const BG = arenaLook(0).sky;
 
 /** Text the world layer may hold: it is strict ASCII, Russian goes to the HUD layer. */
 const ASCII_TEXT = /^[\x20-\x7e]*$/;
 
 /** Columns of the HUD layer; its cell is screen.w / HUD_COLS px wide, whatever the zoom. */
 export const HUD_COLS = 120;
-
-/** Size of the star field and the ruins in cells; they are drawn in view cells, without parallax, for now. */
-const BACK = { cols: 240, rows: 70 } as const;
 
 export type { Screen, View };
 
@@ -91,8 +89,6 @@ export class Scene {
   private dt = 0;
   /** True when player 2 plays on the same keyboard (hotseat): the HUD then shows its keys. */
   p2Keyboard = false;
-  private stars: { x: number; y: number; ch: string; c: string }[] = [];
-  private ruins: string[] = [];
 
   /** The world layer of the frame being built, one cell per cell of the view. */
   private grid = new Cells(0, 0);
@@ -105,24 +101,6 @@ export class Scene {
 
   constructor(fx: Fx) {
     this.fx = fx;
-    let seed = 7;
-    const r = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 260; i++) {
-      this.stars.push({ x: Math.floor(r() * BACK.cols), y: Math.floor(r() * 50), ch: r() < 0.8 ? '.' : r() < 0.5 ? '+' : '*', c: r() < 0.5 ? '#1c2233' : '#2a3148' });
-    }
-    // Distant ruined towers, very dim, for depth.
-    const h = Array.from({ length: BACK.cols }, (_, x) => {
-      const tower = Math.abs(((x * 37) % 53) - 26) < 4 ? 18 + ((x * 13) % 9) : 0;
-      return Math.max(tower, Math.round(8 + 4 * Math.sin(x / 9) + 3 * Math.sin(x / 3.7)));
-    });
-    for (let y = 0; y < BACK.rows; y++) {
-      let line = '';
-      for (let x = 0; x < BACK.cols; x++) {
-        const top = BACK.rows - 4 - h[x];
-        line += y < top ? ' ' : y === top ? '_' : (x + y) % 7 === 0 ? '|' : (x * 3 + y) % 11 === 0 ? '#' : (x + 2 * y) % 3 === 0 ? '.' : ' ';
-      }
-      this.ruins.push(line);
-    }
   }
 
   /** World x and y to (float) column and row of the view. */
@@ -194,16 +172,7 @@ export class Scene {
 
   private background(s: State): void {
     const g = this.grid;
-    for (const st of this.stars) {
-      const tw = (Math.sin(this.t * 1.3 + st.x * 0.7) + 1) / 2;
-      g.put(st.x, st.y, tw > 0.85 && st.ch === '.' ? '+' : st.ch, st.c);
-    }
-    // The ruins stand on the bottom of the view.
-    const off = this.view.rows - BACK.rows;
-    for (let y = 0; y < BACK.rows; y++) {
-      const line = this.ruins[y];
-      for (let x = 0; x < BACK.cols; x++) if (line[x] !== ' ') g.put(x, y + off, line[x], '#0d1019');
-    }
+    for (const layer of backdropLayers(s.arena)) layer.draw(g, this.view, this.t);
     // Platforms: a bright top edge and a rocky body that thins out at the bottom.
     for (const p of arenaOf(s).platforms) {
       const x0 = Math.round(this.cx(p.x));
