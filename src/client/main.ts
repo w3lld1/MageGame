@@ -402,6 +402,7 @@ function rematch(b: Battle): void {
 function showError(e: unknown): void {
   hideTips();
   console.error('Glyph: the game loop stopped', e);
+  leaveRoom = null;
   battle?.net?.session.close();
   battle = null;
   overlay.classList.remove('hidden');

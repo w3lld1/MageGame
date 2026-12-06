@@ -37,7 +37,7 @@ export interface Queued {
   input: Input;
 }
 
-/** Host: past this many waiting guest inputs the oldest are merged. Late inputs are queued, not dropped, so without
+/** Server: past this many waiting client inputs the oldest are merged. Late inputs are queued, not dropped, so without
  * a small cap every network hiccup would add a step of delay for good. */
 export const MAX_QUEUE = 2;
 

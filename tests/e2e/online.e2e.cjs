@@ -149,6 +149,7 @@ const SERVER_PORT = '8790';
     await lone.click('#online');
     await lone.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Жду'), null, { timeout: 10000 });
     const loneRoom = await lone.textContent('#url');
+    if (!loneRoom) throw new Error('no room link on the lone page');
     const visitor = await fresh('visitor', loneRoom);
     await fighting(lone);
     await visitor.close();
