@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NO_INPUT } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
 import { startServer, type RoomServer } from '../src/server/server.ts';
@@ -79,10 +79,8 @@ describe('session liveness and odd answers', () => {
     let snaps = 0;
     host.onSnap(() => { snaps++; });
     server.step(2);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(snaps).toBe(1);
-    await new Promise((r) => setTimeout(r, 250)); // no more steps: a frozen server
-    expect(closes).toEqual([LOST]);
+    await vi.waitFor(() => expect(snaps).toBe(1));
+    await vi.waitFor(() => expect(closes).toEqual([LOST]), { timeout: 3000 }); // no more steps: a frozen server
     guest.close();
   });
 
@@ -98,7 +96,9 @@ describe('session liveness and odd answers', () => {
       expect((first as RoomRefused).error).toBe('unknown');
       expect((first as RoomRefused).message).toBe('Странный отказ');
       const second = await createRoom(`ws://127.0.0.1:${port}`, PRESETS[0], 0).catch((e: unknown) => e);
+      expect(second).toBeInstanceOf(RoomRefused);
       expect((second as RoomRefused).error).toBe('unknown');
+      expect((second as RoomRefused).message).toBe('Сервер ответил непонятно');
     } finally {
       await new Promise((r) => fake.close(r));
     }

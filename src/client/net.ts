@@ -105,7 +105,7 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
     let closeCb: ((reason: string) => void) | null = null;
     let lostReason: string | null = null; // replayed to an `onClose` registered after the drop
     let fighting = false; // snapshots are flowing; the waiting room is silent by design
-    let heard = 0; // performance.now() of the last message
+    let heard = 0; // performance.now() of the last snapshot
     let warned = false;
     let watch: ReturnType<typeof setInterval> | undefined;
     const warnOnce = (what: string, m: unknown): void => {
@@ -138,11 +138,10 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
     ws.addEventListener('message', (e) => {
       const m = parse(e.data);
       if (closed) return;
-      heard = performance.now();
       if (m === null) { warnOnce('not JSON of an object', e.data); return; }
       const text = typeof m.message === 'string' && m.message ? m.message : 'Сервер отказал';
       if (!seated) {
-        // An unknown refusal code still rejects with the server's text, under the neutral `unreachable`.
+        // An unknown refusal code still rejects with the server's text, under `unknown`.
         if (m.t === 'refused') fail(new RoomRefused(isRefusal(m.error) ? m.error : 'unknown', text));
         if (m.t !== 'seat') return;
         if (typeof m.code !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(m.code) || !isSeat(m.seat)) {
@@ -179,6 +178,7 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
       }
       if (isSnapshot(m)) {
         fighting = true;
+        heard = performance.now(); // only a snapshot proves the fight is alive
         snapCb?.({ state: m.state, events: m.events, ack: cleanSeq(m.ack) });
       } else if (m.t === 'left' && isSeat(m.seat) && isStatus(m.status)) {
         // The server renumbers only when the room goes back to waiting (a leave in the first intro).
