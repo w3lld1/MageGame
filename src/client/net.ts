@@ -142,7 +142,7 @@ export const DEFAULT_SERVER_PORT = 8787;
 
 /** The room server address: VITE_ROOM_SERVER as is when it is a ws:// or wss:// URL, else the page host on 8787. */
 export function serverUrl(configured: string | undefined, page: { protocol: string; hostname: string }): string {
-  if (configured && /^wss?:\/\//.test(configured)) return configured;
+  if (configured && /^wss?:\/\//i.test(configured)) return configured;
   return `${page.protocol === 'https:' ? 'wss' : 'ws'}://${page.hostname}:${DEFAULT_SERVER_PORT}`;
 }
 
@@ -156,39 +156,63 @@ export class RoomRefused extends Error {
   }
 }
 
+/** A server snapshot; `ack` is the last input `seq` of this seat the server applied. */
 export interface Snapshot { state: State; events: GameEvent[]; ack: number }
+/** The opponent left: `seat` is this player's seat from now on, `status` what the room does next. */
 export interface Left { seat: Seat; status: 'waiting' | 'fight' | 'over' }
 
 export interface Session {
   readonly code: string;
   /** Changes to 0 when the opponent of seat 1 leaves in the first intro (`left`). */
   readonly seat: Seat;
+  /** Sends one input numbered `seq`; does nothing once the session is closed. */
   send(seq: number, input: Input): void;
-  /** Only snapshots of the shape `isSnapshot` accepts; anything else from the server is dropped. */
+  /** Each `on*` keeps one callback, a later call replaces it, as in `Link`. Only snapshots of the shape `isSnapshot` accepts; anything else from the server is dropped. */
   onSnap(cb: (snap: Snapshot) => void): void;
   onLeft(cb: (left: Left) => void): void;
   /** Called once, when the connection drops or the room expires. A deliberate `close()` does not call it. */
   onClose(cb: (reason: string) => void): void;
+  /** Closes the connection without calling `onClose`. */
   close(): void;
 }
 
+/** `timeoutMs`: how long to wait for the seat, 10 000 by default. */
 export interface ConnectOptions { timeoutMs?: number }
 
 const UNREACHABLE = 'Сервер комнат недоступен';
-const isSeat = (v: unknown): v is Seat => v === 0 || v === 1;
+const LOST = 'Связь с сервером потеряна';
+const REFUSALS: readonly unknown[] = ['not-found', 'full', 'bad-build', 'bad-arena', 'bad-version', 'busy', 'expired'] satisfies Refusal[];
 const STATUSES: readonly unknown[] = ['waiting', 'fight', 'over'] satisfies Left['status'][];
+const isSeat = (v: unknown): v is Seat => v === 0 || v === 1;
+const isRefusal = (v: unknown): v is Refusal => REFUSALS.includes(v);
+const isStatus = (v: unknown): v is Left['status'] => STATUSES.includes(v);
+
+/** A server message as an object, or null for anything that is not JSON of an object. */
+function parse(data: unknown): Record<string, unknown> | null {
+  try {
+    const raw: unknown = JSON.parse(String(data));
+    return typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : null;
+  } catch { return null; }
+}
 
 /** Connects, sends `hello` and resolves once the server gives a seat; rejects with RoomRefused otherwise. */
 function open(url: string, hello: ClientMessage, options: ConnectOptions): Promise<Session> {
   return new Promise((resolve, reject) => {
     let ws: WebSocket;
-    try { ws = new WebSocket(url); } catch { reject(new RoomRefused('unreachable', UNREACHABLE)); return; }
+    try { ws = new WebSocket(url); } catch (e) {
+      // A bad VITE_ROOM_SERVER or ws:// from an https page throws here: the player sees «unreachable», the console why.
+      console.warn('Glyph: cannot open the room server socket', url, e);
+      reject(new RoomRefused('unreachable', UNREACHABLE));
+      return;
+    }
+    const timer = setTimeout(() => fail(new RoomRefused('unreachable', UNREACHABLE)), options.timeoutMs ?? 10_000);
     let seated = false;
     let closed = false;
     let seat: Seat = 0;
     let snapCb: ((snap: Snapshot) => void) | null = null;
     let leftCb: ((left: Left) => void) | null = null;
     let closeCb: ((reason: string) => void) | null = null;
+    let lostReason: string | null = null; // replayed to an `onClose` registered after the drop
     const fail = (e: RoomRefused): void => {
       if (seated || closed) return;
       closed = true;
@@ -199,29 +223,26 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
     const drop = (reason: string): void => {
       if (closed) return;
       closed = true;
+      lostReason = reason;
       ws.close();
       closeCb?.(reason);
     };
-    const timer = setTimeout(() => fail(new RoomRefused('unreachable', UNREACHABLE)), options.timeoutMs ?? 10_000);
     ws.addEventListener('open', () => ws.send(JSON.stringify(hello)));
     // A browser fires `close` after every `error`; both are handled so neither order leaves the promise pending.
     ws.addEventListener('error', () => fail(new RoomRefused('unreachable', UNREACHABLE)));
     ws.addEventListener('close', (e) => {
-      if (!seated) fail(new RoomRefused('unreachable', UNREACHABLE));
-      else drop(e.reason || 'Сервер закрыл соединение');
+      if (!seated) { fail(new RoomRefused('unreachable', UNREACHABLE)); return; }
+      if (!closed) console.warn('Glyph: room server closed the connection', e.code, e.reason);
+      drop(LOST); // the server's own close reason is English ('internal error'), the player gets a fixed text
     });
     ws.addEventListener('message', (e) => {
-      let m: Record<string, unknown>;
-      try {
-        const raw: unknown = JSON.parse(String(e.data));
-        if (typeof raw !== 'object' || raw === null) return;
-        m = raw as Record<string, unknown>;
-      } catch { return; }
-      if (closed) return;
+      const m = parse(e.data);
+      if (m === null || closed) return;
       const text = typeof m.message === 'string' && m.message ? m.message : 'Сервер отказал';
       if (!seated) {
-        if (m.t === 'refused') fail(new RoomRefused((typeof m.error === 'string' ? m.error : 'bad-version') as Refusal, text));
-        if (m.t !== 'seat' || typeof m.code !== 'string' || !isSeat(m.seat)) return;
+        // An unknown refusal code still rejects with the server's text, under the neutral `unreachable`.
+        if (m.t === 'refused') fail(new RoomRefused(isRefusal(m.error) ? m.error : 'unreachable', text));
+        if (m.t !== 'seat' || typeof m.code !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(m.code) || !isSeat(m.seat)) return;
         seated = true;
         clearTimeout(timer);
         seat = m.seat;
@@ -229,24 +250,24 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
           code: m.code,
           get seat() { return seat; },
           send: (seq, input) => {
-            const msg = JSON.stringify({ t: 'in', v: SERVER_PROTOCOL, seq, input } satisfies ClientMessage);
             if (closed || ws.readyState !== WebSocket.OPEN) return;
+            const msg = JSON.stringify({ t: 'in', v: SERVER_PROTOCOL, seq, input } satisfies ClientMessage);
             if (!SEND_DELAY) { ws.send(msg); return; }
             // Test builds only: a fixed delay stands in for a slow network.
             setTimeout(() => { if (!closed && ws.readyState === WebSocket.OPEN) ws.send(msg); }, SEND_DELAY);
           },
           onSnap: (cb) => { snapCb = cb; },
           onLeft: (cb) => { leftCb = cb; },
-          onClose: (cb) => { closeCb = cb; },
+          onClose: (cb) => { closeCb = cb; if (lostReason !== null) cb(lostReason); },
           close: () => { if (closed) return; closed = true; ws.close(); },
         });
         return;
       }
       if (isSnapshot(m)) snapCb?.({ state: m.state, events: m.events, ack: cleanSeq(m.ack) });
-      else if (m.t === 'left' && isSeat(m.seat) && STATUSES.includes(m.status)) {
+      else if (m.t === 'left' && isSeat(m.seat) && isStatus(m.status)) {
         seat = m.seat;
-        leftCb?.({ seat, status: m.status as Left['status'] });
-      } else if (m.t === 'refused') drop(text); // `expired`: the server closes the room
+        leftCb?.({ seat, status: m.status });
+      } else if (m.t === 'refused') drop(text); // any refusal after the seat ends the session; the server sends only `expired`
     });
   });
 }
