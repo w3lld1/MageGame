@@ -1,10 +1,11 @@
-// Draws the game state into the character grid: arena, lava, spells, mages, effects and the HUD.
+// Builds each frame of the game state as character cells: arena, lava, spells, mages, effects and the HUD.
 import { arenaOf } from '../rules/arena.ts';
 import { ARENA, BEAM, MAGE, ROUND, SHIELD, type Element } from '../rules/data.ts';
 import { mageCenter, type Mage, type State } from '../rules/sim.ts';
 import { spellCost, NAMES } from '../rules/spell.ts';
 import { ELEMENT_COLOR, row, type Fx } from './fx.ts';
-import { GRID, type Grid } from './grid.ts';
+import { Cells } from './cells.ts';
+import { CELL_ASPECT, GRID } from './grid.ts';
 import { SPRITE_H, SPRITE_W, mageFrame, mirror, staffChars, type Pose, type Role } from './sprites.ts';
 
 export interface Palette {
@@ -56,7 +57,25 @@ export function stepLanding(a: Pick<Anim, 'landT' | 'wasAir'>, m: Mage, dt: numb
   a.wasAir = !m.grounded && m.hp > 0;
 }
 
-const BG = '#06070b';
+export const BG = '#06070b';
+
+/** Columns of the HUD layer; its cell is screen.w / HUD_COLS px wide, whatever the zoom. */
+export const HUD_COLS = 120;
+
+/** CSS px of the drawing area. */
+export interface Screen { w: number; h: number }
+
+/** The part of the world a frame shows: its top-left world point, its size in cells and the CSS px of one cell. */
+export interface View { x: number; y: number; cols: number; rows: number; cellW: number; cellH: number }
+
+/** One frame as data: the world layer, the HUD layer (Russian allowed) and the screen shake in cells. */
+export interface Frame {
+  view: View;
+  world: Cells;
+  hud: Cells;
+  hudCellW: number;
+  shake: { x: number; y: number };
+}
 
 export class Scene {
   private anims: Anim[] = [0, 1].map(() => ({ runPhase: 0, lastX: 0, blinkT: 2, deadT: 0, landT: 0, wasAir: false }));
@@ -67,11 +86,14 @@ export class Scene {
   private stars: { x: number; y: number; ch: string; c: string }[] = [];
   private ruins: string[] = [];
 
-  private grid: Grid;
+  /** The world layer of the frame being built. */
+  private grid = new Cells(GRID.cols, GRID.rows);
+  private hudCells = new Cells(HUD_COLS, 0);
   private fx: Fx;
+  /** Seed of the scene's own random numbers (shake, sparks, blinks): two scenes fed alike draw alike. */
+  private seed = 1;
 
-  constructor(grid: Grid, fx: Fx) {
-    this.grid = grid;
+  constructor(fx: Fx) {
     this.fx = fx;
     let seed = 7;
     const r = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -93,8 +115,12 @@ export class Scene {
     }
   }
 
-  /** Draws one frame. `labels` names the two players for the HUD. */
-  draw(s: State, dt: number, labels: [string, string], palettes: [Palette, Palette], showAim: boolean[] = [true, true], paused = false): void {
+  private rand(): number {
+    return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
+  }
+
+  /** Builds one frame for a `screen` of CSS px. `labels` names the two players for the HUD. No DOM, no Math.random. */
+  draw(s: State, dt: number, screen: Screen, labels: [string, string], palettes: [Palette, Palette], showAim: boolean[] = [true, true], paused = false): Frame {
     const g = this.grid;
     this.t += dt;
     this.dt = dt;
@@ -120,8 +146,16 @@ export class Scene {
     this.hud(s, labels, palettes);
     this.banner(s, labels);
     if (paused) this.box(['ПАУЗА', 'P — продолжить   Esc — меню']);
+    g.resolve();
+    // The whole arena at the old scale for now; the camera comes with its own slice.
+    const cellW = Math.min(screen.w / GRID.cols, screen.h / (GRID.rows * CELL_ASPECT));
+    const view = { x: 0, y: 0, cols: GRID.cols, rows: GRID.rows, cellW, cellH: cellW * CELL_ASPECT };
+    const hudCellW = screen.w / HUD_COLS;
+    const hudRows = Math.floor(screen.h / (hudCellW * CELL_ASPECT));
+    if (hudRows !== this.hudCells.rows) this.hudCells = new Cells(HUD_COLS, hudRows);
     const sh = this.fx.shake;
-    g.present(BG, sh ? (Math.random() - 0.5) * sh : 0, sh ? (Math.random() - 0.5) * sh * 0.5 : 0);
+    const shake = { x: sh ? (this.rand() - 0.5) * sh : 0, y: sh ? (this.rand() - 0.5) * sh * 0.5 : 0 };
+    return { view, world: g, hud: this.hudCells, hudCellW, shake };
   }
 
   private background(s: State): void {
@@ -205,7 +239,7 @@ export class Scene {
           g.put(x, y, ch, fading ? col[4] : edge ? col[1] : col[2]);
         }
       }
-      if (b.element !== 'ice') for (let k = 0; k < 2; k++) g.addLight(x0 + Math.random() * (x1 - x0), y0 - 1, 0.4, col[2]);
+      if (b.element !== 'ice') for (let k = 0; k < 2; k++) g.addLight(x0 + this.rand() * (x1 - x0), y0 - 1, 0.4, col[2]);
     }
   }
 
@@ -313,7 +347,7 @@ export class Scene {
       a.runPhase += Math.abs(m.x - a.lastX) / 2.2;
       a.lastX = m.x;
       a.blinkT -= this.dt;
-      if (a.blinkT < -0.12) a.blinkT = 2 + Math.random() * 3;
+      if (a.blinkT < -0.12) a.blinkT = 2 + this.rand() * 3;
       a.deadT = m.hp <= 0 ? a.deadT + this.dt : 0;
       stepLanding(a, m, this.dt);
     }

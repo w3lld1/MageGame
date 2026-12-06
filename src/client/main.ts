@@ -8,13 +8,13 @@ import { addEvents, matchReport, newStats, statRows, type MatchStats } from './s
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
-import { GRID, Grid } from './grid.ts';
+import { Grid } from './grid.ts';
 import { Keys } from './input.ts';
 import { ARENAS } from '../rules/arena.ts';
 import { LOST, RoomRefused, createRoom, joinRoom, serverUrl, type Session, type Snapshot } from './net.ts';
 import { cleanBuild } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
-import { PALETTES, Scene } from './scene.ts';
+import { BG, PALETTES, Scene } from './scene.ts';
 import { TITLE } from './sprites.ts';
 
 type Mode = 'bot' | 'hotseat' | 'demo' | 'online';
@@ -36,13 +36,11 @@ const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
 const tips = document.getElementById('tips') as HTMLElement;
-const grid = new Grid(canvas, GRID.cols, GRID.rows);
+const grid = new Grid(canvas);
 const keys = new Keys(canvas);
 const sound = new Sound();
+/** CSS size of one cell of the last drawn frame, for the mouse aim. */
 let cell = { cellW: 8, cellH: 14 };
-const fit = (): void => { cell = grid.fit(window.innerWidth, window.innerHeight); };
-window.addEventListener('resize', fit);
-fit();
 
 const DIFFICULTY = [
   { name: 'Ученик', skill: 0.3 },
@@ -112,7 +110,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
     labels: mode === 'bot' ? ['Ты', `Бот (${DIFFICULTY[prefs.difficulty].name})`] : mode === 'hotseat' ? ['Игрок 1', 'Игрок 2']
       : mode === 'online' ? (net?.session.seat === 0 ? ['Ты', 'Соперник'] : ['Соперник', 'Ты']) : ['Бот', 'Бот'],
     fx,
-    scene: new Scene(grid, fx),
+    scene: new Scene(fx),
     paused: false,
     net,
     prev: null,
@@ -485,7 +483,8 @@ function tick(now: number): void {
     }
     const pals: [typeof PALETTES[0], typeof PALETTES[1]] = [PALETTES[0], PALETTES[1]];
     const aim = b.net ? [seat === 0, seat === 1] : [b.mode !== 'demo', false];
-    battle?.scene.draw(shown, b.paused ? 0 : dt, b.labels, pals, aim, b.paused);
+    const screen = { w: window.innerWidth, h: window.innerHeight };
+    cell = grid.present(b.scene.draw(shown, b.paused ? 0 : dt, screen, b.labels, pals, aim, b.paused), BG);
   }
 }
 
