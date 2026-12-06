@@ -36,6 +36,13 @@
       "id": "m3-predict-seat",
       "kind": "build",
       "milestone": "m3-client"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m3-ws-session",
+      "kind": "build",
+      "milestone": "m3-client"
     }
   ],
   "paused": null
