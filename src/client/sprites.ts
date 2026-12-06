@@ -41,12 +41,11 @@ const TORSOS = {
   hurt: [' \\/|vv|\\/ ', '   |=#|   '],
   dash: ['__/|vv|\\  ', '(_/|=#|\\  '],
 };
-// Two rows of robe down to the boots, so the legs show under the hem with no gap.
 /**
  * Cast overlay per spell form: the torso (the front hand stays at HAND, where the staff starts) and a glow of
  * 4 phases (frame % 4) stamped from `at`, both facing right.
  */
-const CASTS: Record<Form, { torso: string[]; at: { row: number; col: number }; glow: string[][] }> = {
+const CASTS: Record<Form, { torso: string[]; at: { row: number; col: number }; glow: [string[], string[], string[], string[]] }> = {
   // A push forward: a spark grows in front of the hand.
   projectile: { torso: TORSOS.cast, at: { row: 4, col: 8 }, glow: [['. '], ['o '], ['o-'], ['*=']] },
   // Both hands forward, the light pulses along them.
@@ -54,10 +53,11 @@ const CASTS: Record<Form, { torso: string[]; at: { row: number; col: number }; g
   // The free arm points down, dust rises under it.
   zone: { torso: ['  /|vv|\\__', '  (|=#|\\  '], at: { row: 6, col: 8 }, glow: [[' .'], ['. '], ['..'], [':.']] },
   // An open palm raises a wall in front.
-  block: { torso: ['  /|vv|\\__', '  (|=#|  |'], at: { row: 3, col: 9 }, glow: [['|', '|'], ['[', '['], ['#', '#'], ['H', 'H']] },
+  block: { torso: ['  /|vv|\\__', '  (|=#|  |'], at: { row: 4, col: 9 }, glow: [['|'], ['['], ['#'], ['H']] },
   // Arms crossed over the chest, a ring flickers around the hand.
   shield: { torso: ['  /|vv|\\__', '  (|X#|   '], at: { row: 4, col: 8 }, glow: [['()'], ['(o'], ['o)'], ['{}']] },
 };
+// Two rows of robe down to the boots, so the legs show under the hem with no gap.
 const SKIRTS = [
   ['  / || \\  ', ' /__||__\\ '],
   ['  / ||  \\ ', ' /__||___\\'],
@@ -96,7 +96,7 @@ export interface PoseParams {
   pose: Pose;
   frame: number; // animation frame counter (grows with time)
   blink: boolean;
-  /** Form of the spell being cast: each form has its own cast animation; none gives the plain cast. */
+  /** Form of the spell being cast: the side cast pose ('cast') of each form has its own animation; other poses and none ignore it. */
   form?: Form;
 }
 

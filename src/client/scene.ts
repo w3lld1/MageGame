@@ -30,7 +30,7 @@ interface Anim {
   wasAir: boolean;
 }
 
-/** The form a mage's cast pose shows: the spell being charged, else the last one cast (a block raises no cast event). */
+/** The form a mage's cast pose shows: the spell being charged, else the last one cast. */
 export function castFormOf(m: Mage): Form | undefined {
   return m.casting ? m.build.spells[m.casting.slot].form : m.lastCastForm ?? undefined;
 }

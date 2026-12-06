@@ -55,8 +55,23 @@ describe('mage animation frames', () => {
     for (const form of FORMS) expect(new Set(Array.from({ length: 4 }, (_, f) => key('cast', f, form))).size, form).toBe(4);
     expect(new Set(sets).size).toBe(FORMS.length);
   });
-  it('every form keeps the front hand where the staff starts', () => {
-    for (const form of FORMS) expect(mageFrame({ pose: 'cast', frame: 0, blink: false, form })[HAND.row][HAND.col]?.role, form).toBe('skin');
+  it('every form keeps the front hand where the staff starts, the robe and the boots, on both facings', () => {
+    for (const form of FORMS) {
+      for (let f = 0; f < 4; f++) {
+        const cast = mageFrame({ pose: 'cast', frame: f, blink: false, form });
+        expect(cast[HAND.row][HAND.col]?.role, `${form} ${f}`).toBe('skin');
+        expect(mirror(cast)[HAND.row][SPRITE_W - 1 - HAND.col]?.role, `${form} ${f} mirrored`).toBe('skin');
+        expect(cast.slice(7), `${form} ${f}: robe hem and boots`).toEqual(mageFrame({ pose: 'cast', frame: f, blink: false }).slice(7));
+      }
+    }
+  });
+  it('a form changes only the side cast pose', () => {
+    const others: Pose[] = [...POSES.filter((p) => p !== 'cast'), 'dead'];
+    for (const pose of others) {
+      for (const form of FORMS) {
+        for (let f = 0; f < 8; f++) expect(mageFrame({ pose, frame: f, blink: false, form }), `${pose} ${form} ${f}`).toEqual(mageFrame({ pose, frame: f, blink: false }));
+      }
+    }
   });
 });
 
