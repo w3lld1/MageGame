@@ -1,6 +1,6 @@
 // Builds each frame of the game state as character cells: arena, lava, spells, mages, effects and the HUD.
 import { arenaOf } from '../rules/arena.ts';
-import { ARENA, BEAM, MAGE, ROUND, SHIELD, type Element, type Form } from '../rules/data.ts';
+import { ARENA, BEAM, MAGE, ROUND, SHIELD, type Form } from '../rules/data.ts';
 import { mageCenter, type Mage, type State } from '../rules/sim.ts';
 import { spellCost, NAMES } from '../rules/spell.ts';
 import { ELEMENT_COLOR, type Fx } from './fx.ts';
@@ -56,7 +56,6 @@ export function poseOf(m: Mage, landT: number): Pose {
   return 'idle';
 }
 
-
 /** Starts the landing squash when a living mage touches down; a respawn or a fall after death does not count. */
 export function stepLanding(a: Pick<Anim, 'landT' | 'wasAir'>, m: Mage, dt: number): void {
   a.landT = m.grounded && a.wasAir ? 0.12 : Math.max(0, a.landT - dt);
@@ -70,8 +69,6 @@ const ASCII_TEXT = /^[\x20-\x7e]*$/;
 
 /** Columns of the HUD layer; its cell is screen.w / HUD_COLS px wide, whatever the zoom. */
 export const HUD_COLS = 120;
-
-export type { Screen, View };
 
 /** One frame as data: the world layer, the HUD layer (Russian allowed) and the screen shake in cells. The layers are
  * the scene's own buffers, reused by the next `draw`: present a frame before drawing the next one. */
@@ -414,11 +411,10 @@ export class Scene {
       if (d < len) g.put(tipX, tipY, staffChars(angle), '#a07850');
     }
     const spell = m.casting ? m.build.spells[m.casting.slot] : null;
-    const orbEl: Element | null = spell ? spell.element : null;
-    const orbCol = orbEl ? ELEMENT_COLOR[orbEl][1] : pal.roles.accent;
+    const orbCol = spell ? ELEMENT_COLOR[spell.element][1] : pal.roles.accent;
     g.put(tipX, tipY, '@', orbCol);
-    g.addLight(tipX + 1, tipY, 0.35 + (spell ? 0.6 : 0), orbCol);
-    g.addLight(tipX - 1, tipY, 0.35 + (spell ? 0.6 : 0), orbCol);
+    g.addLight(tipX + 1, tipY, spell ? 0.95 : 0.35, orbCol);
+    g.addLight(tipX - 1, tipY, spell ? 0.95 : 0.35, orbCol);
     g.addLight(tipX, tipY - 1, 0.25, orbCol);
   }
 
@@ -433,12 +429,8 @@ export class Scene {
   }
 
   private bar(x: number, y: number, w: number, v: number, max: number, color: string, label: string, rtl: boolean): void {
-    const filled = Math.round((v / max) * w);
-    let s = '';
-    for (let i = 0; i < w; i++) {
-      const on = rtl ? i >= w - filled : i < filled;
-      s += on ? '|' : '.';
-    }
+    const filled = Math.max(0, Math.min(w, Math.round((v / max) * w))) || 0; // NaN draws an empty bar, as before
+    const s = rtl ? '.'.repeat(w - filled) + '|'.repeat(filled) : '|'.repeat(filled) + '.'.repeat(w - filled);
     const txt = rtl ? `[${s}] ${label}` : `${label} [${s}]`;
     const g = this.hudCells;
     for (let i = 0; i < txt.length; i++) {

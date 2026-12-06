@@ -47,11 +47,16 @@ export class Cells {
     this.bg.fill(null);
   }
 
-  put(x: number, y: number, ch: string, color: string): void {
+  /** Index of the cell at (floored) x, y; -1 off the buffer. */
+  private at(x: number, y: number): number {
     x = Math.floor(x);
     y = Math.floor(y);
-    if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
-    const i = y * this.cols + x;
+    return x < 0 || y < 0 || x >= this.cols || y >= this.rows ? -1 : y * this.cols + x;
+  }
+
+  put(x: number, y: number, ch: string, color: string): void {
+    const i = this.at(x, y);
+    if (i < 0) return;
     this.ch[i] = ch;
     this.fg[i] = color;
   }
@@ -69,17 +74,13 @@ export class Cells {
   }
 
   setBg(x: number, y: number, color: string | null): void {
-    x = Math.floor(x);
-    y = Math.floor(y);
-    if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
-    this.bg[y * this.cols + x] = color;
+    const i = this.at(x, y);
+    if (i >= 0) this.bg[i] = color;
   }
 
   addLight(x: number, y: number, amount: number, color: string): void {
-    x = Math.floor(x);
-    y = Math.floor(y);
-    if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) return;
-    const i = y * this.cols + x;
+    const i = this.at(x, y);
+    if (i < 0) return;
     if (amount > this.light[i] * 0.5) this.lightColor[i] = color;
     this.light[i] += amount;
   }

@@ -64,18 +64,19 @@ const SKIRTS = [
   [' /  ||  \\ ', '/___||__\\ '],
   ['  | || |  ', ' /__||__\\ '],
 ];
-const LEGS = {
-  stand: ['   |  |   ', '  _|  |_  '],
-  run: [
-    ['   |  \\   ', '  _|   \\_ '],
-    ['   |   \\  ', '  /     \\_'],
-    ['  /   |   ', '_/   _|   '],
-    [' /    |   ', '/    _|   '],
-    ['   \\ |    ', '    \\_|_  '],
-    ['   / \\    ', ' _/   \\_  '],
-    ['  |   \\   ', ' _|    \\_ '],
-    ['   | /    ', '  _|_/    '],
-  ],
+const STAND = ['   |  |   ', '  _|  |_  '];
+const RUN_LEGS = [
+  ['   |  \\   ', '  _|   \\_ '],
+  ['   |   \\  ', '  /     \\_'],
+  ['  /   |   ', '_/   _|   '],
+  [' /    |   ', '/    _|   '],
+  ['   \\ |    ', '    \\_|_  '],
+  ['   / \\    ', ' _/   \\_  '],
+  ['  |   \\   ', ' _|    \\_ '],
+  ['   | /    ', '  _|_/    '],
+];
+/** Legs of the poses that have their own; the rest stand. */
+const LEGS: Partial<Record<Pose, string[]>> = {
   jump: ['   /  \\   ', '  /_  _\\  '],
   fall: ['   |  |   ', '   /  \\   '],
   hover: ['    \\/    ', '    ``    '],
@@ -136,15 +137,7 @@ export function mageFrame(p: PoseParams): Frame {
   if (cast) stamp(out, { rows: cast.glow[f % 4], role: 'glow' }, cast.at.row + bob, cast.at.col);
   const skirt = SKIRTS[p.pose === 'run' ? Math.floor(f / 2) % 3 : p.pose === 'hover' || p.pose === 'dash' ? 2 : p.pose === 'jump' ? 3 : 0];
   stamp(out, { rows: bob ? [skirt[1]] : skirt, role: 'robe', special: { _: 'trim' } }, 7 + bob);
-  let legs: string[];
-  if (p.pose === 'run') legs = LEGS.run[f % LEGS.run.length];
-  else if (p.pose === 'jump') legs = LEGS.jump;
-  else if (p.pose === 'fall') legs = LEGS.fall;
-  else if (p.pose === 'hover') legs = LEGS.hover;
-  else if (p.pose === 'wall') legs = LEGS.wall;
-  else if (p.pose === 'land') legs = LEGS.land;
-  else if (p.pose === 'dash') legs = LEGS.dash;
-  else legs = LEGS.stand;
+  const legs = p.pose === 'run' ? RUN_LEGS[f % RUN_LEGS.length] : LEGS[p.pose] ?? STAND;
   // Boots stay on the two ground rows; the robe hem ends on the row above them whatever the bob.
   stamp(out, { rows: legs, role: 'boot', special: { '`': 'glow' } }, SPRITE_H - 2);
   if (p.pose === 'dead') return collapse(out, f);

@@ -14,7 +14,8 @@ import { ARENAS } from '../rules/arena.ts';
 import { LOST, RoomRefused, createRoom, joinRoom, serverUrl, type Session, type Snapshot } from './net.ts';
 import { cleanBuild } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
-import { PALETTES, Scene, type View } from './scene.ts';
+import { PALETTES, Scene } from './scene.ts';
+import type { View } from './camera.ts';
 import { arenaLook } from './backdrop.ts';
 import { TITLE } from './sprites.ts';
 
