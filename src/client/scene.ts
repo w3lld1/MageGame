@@ -6,6 +6,7 @@ import { spellCost, NAMES } from '../rules/spell.ts';
 import { ELEMENT_COLOR, row, type Fx } from './fx.ts';
 import { Cells } from './cells.ts';
 import { CELL_ASPECT, GRID } from './grid.ts';
+import type { Screen, View } from './camera.ts';
 import { SPRITE_H, SPRITE_W, mageFrame, mirror, staffChars, type Pose, type Role } from './sprites.ts';
 
 export interface Palette {
@@ -62,11 +63,7 @@ export const BG = '#06070b';
 /** Columns of the HUD layer; its cell is screen.w / HUD_COLS px wide, whatever the zoom. */
 export const HUD_COLS = 120;
 
-/** CSS px of the drawing area. */
-export interface Screen { w: number; h: number }
-
-/** The part of the world a frame shows: its top-left world point, its size in cells and the CSS px of one cell. */
-export interface View { x: number; y: number; cols: number; rows: number; cellW: number; cellH: number }
+export type { Screen, View };
 
 /** One frame as data: the world layer, the HUD layer (Russian allowed) and the screen shake in cells. The layers are
  * the scene's own buffers, reused by the next `draw`: present a frame before drawing the next one. */
