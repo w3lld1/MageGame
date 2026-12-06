@@ -10,9 +10,12 @@
     "kind": "plan",
     "branch": "slice/m4-3",
     "base": "cf3388f505a20045e5742128ec177a9a25c70796b7f328020555cf29f5a539a9",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "5782721ff1ab95e77aa0b09f7ce8c50eb63d64eb796bede3ff21c35f2775d9c1"
+    "head": "5782721ff1ab95e77aa0b09f7ce8c50eb63d64eb796bede3ff21c35f2775d9c1",
+    "report": {
+      "reasons": []
+    }
   },
   "milestones": {
     "m4-look": "proposed"
