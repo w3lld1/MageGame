@@ -1,28 +1,16 @@
 {
   "version": 1,
   "tag": "m2",
-  "head": "49ba680e4094784c20c8e25bea0c33742c16b2b43786c01e89bb6709288e6bab",
+  "head": "522549cc4a636ce353316763c1b3507be4429f4166a14ba83729097f926fc9eb",
   "next": 2,
   "builds": 0,
-  "active": {
-    "n": 1,
-    "id": "m2-server-prd",
-    "kind": "prd",
-    "branch": "slice/m2-1",
-    "base": "49ba680e4094784c20c8e25bea0c33742c16b2b43786c01e89bb6709288e6bab",
-    "status": "kept",
-    "infra": 0,
-    "head": "522549cc4a636ce353316763c1b3507be4429f4166a14ba83729097f926fc9eb",
-    "report": {
-      "reasons": []
-    }
-  },
+  "active": null,
   "milestones": {
     "m2-server": "proposed"
   },
   "queue": [
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m2-server-prd",
       "kind": "prd",
