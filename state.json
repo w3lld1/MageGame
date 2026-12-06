@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m2",
   "head": "48fcf2020deecfc5bc9c5fe2d0b10b09d0d418f8636f0118daba9458a700cad6",
-  "next": 8,
+  "next": 9,
   "builds": 2,
-  "active": null,
+  "active": {
+    "n": 8,
+    "id": "m2-server-timer",
+    "kind": "build",
+    "branch": "slice/m2-8",
+    "base": "48fcf2020deecfc5bc9c5fe2d0b10b09d0d418f8636f0118daba9458a700cad6",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m2-server": "approved"
   },
