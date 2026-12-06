@@ -153,8 +153,9 @@ function createRoom(code: string, arena: number, first: Build, close: () => void
     state: () => (game ? structuredClone(game) : null),
     full: () => builds.length === 2,
     seat(build) {
+      const next = createGame([builds[0], build], arena); // first: a throw leaves the room joinable
       builds.push(build);
-      game = createGame([builds[0], build], arena);
+      game = next;
     },
   };
 }

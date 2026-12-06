@@ -170,11 +170,10 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     try {
       fn();
     } catch (err) {
-      const at = code ?? conn.code; // a create or join that threw after seating the player
-      const entry = at === null ? undefined : rooms.get(at);
-      if (at !== null && entry) drop(at, entry, err);
-      else console.error('glyph server: message failed, socket closed:', err);
-      conn.ws.close(1011, 'internal error'); // drop may not know this socket yet; a second close does nothing
+      conn.ws.close(1011, 'internal error'); // a second close (drop closes it too) does nothing
+      const entry = code === null ? undefined : rooms.get(code);
+      if (code !== null && entry) drop(code, entry, err);
+      else console.error('glyph server: socket event failed, socket closed:', err);
     }
   };
 

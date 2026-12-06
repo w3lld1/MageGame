@@ -49,6 +49,10 @@ vi.mock('../src/rules/sim.ts', async (orig) => {
   const sim = await orig<typeof import('../src/rules/sim.ts')>();
   return {
     ...sim,
+    createGame: (...args: Parameters<typeof sim.createGame>) => {
+      if (args[1] === fault.arena) throw new Error('rules bug');
+      return sim.createGame(...args);
+    },
     step: (...args: Parameters<typeof sim.step>) => {
       if (args[0].arena === fault.arena) throw new Error('rules bug');
       return sim.step(...args);
@@ -123,7 +127,7 @@ it('frees the code of a room whose tick throws in the middle of a fight', async 
   fault.arena = 0;
   s.step(1);
   await until(() => bad.a.state.closed && bad.b.state.closed);
-  expect(bad.a.state.closed && bad.b.state.closed).toBe(true);
+  expect([bad.a.state.code, bad.b.state.code]).toEqual([1011, 1011]);
   expect(s.rooms()).toBe(0);
   fault.arena = -1;
   expect((await pair(0)).code).toBe('bad');
@@ -161,14 +165,33 @@ it('drops the room when a leave throws, though the leaving socket is already gon
   expect((await pair(0)).code).toBe('bad');
 });
 
-it('closes only the socket whose create throws, and the server goes on', async () => {
+it('closes the socket whose create throws, and the server goes on', async () => {
   s = await startServer({ port: 0, manual: true, makeCode: () => 'ok' });
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   const c = await client(s.port);
   c.send({ t: 'create', v: PROTOCOL, build: 'boom', arena: 0 });
   await until(() => c.state.closed);
   expect(c.state.code).toBe(1011);
-  expect(error).toHaveBeenCalledWith('glyph server: message failed, socket closed:', expect.any(Error));
+  expect(error).toHaveBeenCalledWith('glyph server: socket event failed, socket closed:', expect.any(Error));
   expect(s.rooms()).toBe(0);
   expect((await pair(0)).code).toBe('ok');
+});
+
+it('keeps the room joinable when starting the fight throws on a join', async () => {
+  s = await startServer({ port: 0, manual: true, makeCode: () => 'r' });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const a = await client(s.port);
+  a.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
+  await until(() => a.msgs.some((m) => m.t === 'seat'));
+  fault.arena = 0; // createGame throws for this arena
+  const b = await client(s.port);
+  b.send({ t: 'join', v: PROTOCOL, code: 'r', build: PRESETS[1] });
+  await until(() => b.state.closed);
+  expect(b.state.code).toBe(1011);
+  fault.arena = -1;
+  const c = await client(s.port);
+  c.send({ t: 'join', v: PROTOCOL, code: 'r', build: PRESETS[1] });
+  await until(() => c.msgs.some((m) => m.t === 'seat'));
+  expect(c.msgs.find((m) => m.t === 'seat')).toMatchObject({ code: 'r', seat: 1 }); // not refused as full
+  expect(a.state.closed).toBe(false);
 });
