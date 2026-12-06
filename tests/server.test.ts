@@ -1,11 +1,12 @@
 // Edges of the room server that the m2-server acceptance scenarios do not pin.
 import { createServer } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NO_INPUT } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
 import { LIMITS, type Limits } from '../src/server/limits.ts';
 import { PROTOCOL, type ServerMessage } from '../src/server/protocol.ts';
-import { startServer, type RoomServer } from '../src/server/server.ts';
+import { catchUp, MAX_CATCH_UP, startServer, type RoomServer } from '../src/server/server.ts';
 
 const servers: RoomServer[] = [];
 const sockets: WebSocket[] = [];
@@ -205,12 +206,58 @@ describe('room server', () => {
     p1.send({ t: 'join', v: PROTOCOL, code: 'auto', build: PRESETS[1] });
     const ticks = () => p0.msgs.flatMap((m) => (m.t === 'snap' ? [m.state.tick] : []));
     expect(await until(() => ticks().length >= 5)).toBe(true);
-    expect(ticks()).toEqual([...ticks()].sort((a, b) => a - b));
-    expect(ticks().at(-1)).toBeGreaterThan(ticks()[0]);
-    await s.close();
+    const seen = ticks();
+    expect(seen.slice(1).map((t, i) => t - seen[i])).toEqual(seen.slice(1).map(() => 2)); // one snapshot per two ticks
+    const clear = vi.spyOn(globalThis, 'clearInterval');
+    try {
+      await s.close();
+      // close() also terminates the sockets, so silence on p0 alone would not prove the timer stopped.
+      expect(clear).toHaveBeenCalledWith(expect.anything());
+    } finally {
+      clear.mockRestore();
+    }
     servers.splice(servers.indexOf(s), 1);
-    const count = p0.msgs.length;
-    await new Promise((r) => setTimeout(r, 100));
-    expect(p0.msgs.length).toBe(count);
+  });
+});
+
+describe('catchUp', () => {
+  const p = 10;
+  it('runs one tick when the interval is on time', () => {
+    expect(catchUp(100, 100, p)).toEqual({ ticks: 1, due: 110 });
+    expect(catchUp(110, 105, p)).toEqual({ ticks: 0, due: 110 });
+  });
+  it('catches up on the ticks a late interval missed', () => {
+    expect(catchUp(100, 135, p)).toEqual({ ticks: 4, due: 140 });
+    expect(catchUp(100, 100 + MAX_CATCH_UP * p, p)).toEqual({ ticks: MAX_CATCH_UP + 1, due: 160 });
+  });
+  it('drops the backlog after a stall instead of bursting', () => {
+    expect(catchUp(100, 100_000, p)).toEqual({ ticks: 2, due: 100_010 });
+  });
+});
+
+describe('npm run server', () => {
+  const run = (port: string) =>
+    new Promise<{ code: number | null; err: string }>((ok) => {
+      const child = spawn(process.execPath, ['--experimental-strip-types', 'src/server/main.ts'], { env: { ...process.env, PORT: port } });
+      let err = '';
+      child.stderr.on('data', (b: Buffer) => { err += b.toString(); });
+      child.on('exit', (code) => ok({ code, err }));
+    });
+  it.each(['', ' ', 'abc', '-1', '70000'])('exits 1 on a bad PORT %j', async (port) => {
+    const { code, err } = await run(port);
+    expect(code).toBe(1);
+    expect(err).toContain('glyph server: bad PORT');
+  });
+  it('exits 1 with a readable line when the port is taken', async () => {
+    const blocker = createServer();
+    await new Promise<void>((ok) => blocker.listen(0, '0.0.0.0', ok));
+    try {
+      const port = (blocker.address() as { port: number }).port;
+      const { code, err } = await run(String(port));
+      expect(code).toBe(1);
+      expect(err).toContain(`glyph server: cannot listen on ${port}`);
+    } finally {
+      blocker.close();
+    }
   });
 });

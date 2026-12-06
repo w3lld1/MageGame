@@ -45,6 +45,16 @@ const MESSAGES: Record<Exclude<Refusal, RoomError>, string> = {
   'bad-version': 'Версия игры устарела, обновите страницу',
 };
 
+/** Ticks owed by the clock at `now` and the next due time: a late interval catches up so the game keeps its pace,
+ * but a lag over MAX_CATCH_UP periods (a stalled process) drops the backlog and resyncs instead of bursting. */
+export const MAX_CATCH_UP = 5;
+export function catchUp(due: number, now: number, period: number): { ticks: number; due: number } {
+  if (now - due > MAX_CATCH_UP * period) due = now - period; // resync: this tick and the one before it
+  let ticks = 0;
+  for (; due <= now; due += period) ticks++;
+  return { ticks, due };
+}
+
 /** Opens the port and resolves once it listens; rejects when the port cannot be bound. */
 export async function startServer(options: ServerOptions = {}): Promise<RoomServer> {
   const limits: Limits = { ...LIMITS, ...options.limits };
@@ -149,43 +159,68 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     });
   });
 
+  // A throw in one room's tick (a rules bug) drops that room, never the process and every other room.
+  const drop = (code: string, entry: Entry, err: unknown): void => {
+    console.error(`glyph server: room ${code} dropped:`, err);
+    rooms.delete(code);
+    for (const seat of [0, 1] as const) {
+      const conn = entry.conns[seat];
+      if (conn) {
+        conn.code = null;
+        conn.seat = null;
+        conn.ws.close();
+      }
+    }
+    try {
+      // Seat 1 first: in the intro leave(0) would move seat 1 to seat 0 and leave(1) would then miss it.
+      entry.room.leave(1);
+      entry.room.leave(0); // both seats gone: the lobby frees the code
+    } catch (e) {
+      console.error(`glyph server: room ${code} could not leave the lobby, its code stays taken:`, e);
+    }
+  };
+
   const tickAll = (): void => {
     for (const [code, entry] of rooms) {
-      const { room, conns } = entry;
-      entry.waited = room.status() === 'waiting' ? entry.waited + 1 : 0;
-      if (entry.waited > limits.waitTicks) {
-        room.leave(0); // alone before a fight: the lobby drops the room
-        rooms.delete(code);
-        const creator = conns[0];
-        if (creator) {
-          creator.code = null;
-          creator.seat = null;
-          send(creator, { t: 'refused', v: PROTOCOL, error: 'expired', message: MESSAGES.expired });
-          creator.ws.close();
-        }
-        continue;
-      }
-      const snap = room.tick();
-      if (!snap) continue;
-      for (const i of [0, 1] as const) {
-        const conn = conns[i];
-        if (conn) send(conn, { t: 'snap', v: PROTOCOL, state: snap.state, events: snap.events, ack: snap.ack[i] });
+      try {
+        tickRoom(code, entry);
+      } catch (err) {
+        drop(code, entry, err);
       }
     }
   };
 
-  // Catch up on missed ticks by the clock, so a late interval does not slow the game down.
+  function tickRoom(code: string, entry: Entry): void {
+    const { room, conns } = entry;
+    entry.waited = room.status() === 'waiting' ? entry.waited + 1 : 0;
+    if (entry.waited > limits.waitTicks) {
+      room.leave(0); // alone before a fight: the lobby drops the room
+      rooms.delete(code);
+      const creator = conns[0];
+      if (creator) {
+        creator.code = null;
+        creator.seat = null;
+        send(creator, { t: 'refused', v: PROTOCOL, error: 'expired', message: MESSAGES.expired });
+        creator.ws.close();
+      }
+      return;
+    }
+    const snap = room.tick();
+    if (!snap) return;
+    for (const i of [0, 1] as const) {
+      const conn = conns[i];
+      if (conn) send(conn, { t: 'snap', v: PROTOCOL, state: snap.state, events: snap.events, ack: snap.ack[i] });
+    }
+  }
+
   const period = 1000 / TICK_RATE;
   let due = performance.now();
   const timer = options.manual
     ? undefined
     : setInterval(() => {
-        const now = performance.now();
-        if (now - due > 5 * period) due = now - period; // after a stall drop the backlog, never burst thousands of ticks
-        while (due <= now) {
-          tickAll();
-          due += period;
-        }
+        const next = catchUp(due, performance.now(), period);
+        due = next.due;
+        for (let i = 0; i < next.ticks; i++) tickAll();
       }, period / 2);
 
   const address = wss.address();

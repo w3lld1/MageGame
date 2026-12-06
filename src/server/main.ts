@@ -8,5 +8,10 @@ if (!/^\d{1,5}$/.test(raw) || port > 65535) {
   console.error(`glyph server: bad PORT "${raw}", expected a number from 0 to 65535`);
   process.exit(1);
 }
-const server = await startServer({ port });
-console.log(`glyph server: listening on ${server.port}`);
+try {
+  const server = await startServer({ port });
+  console.log(`glyph server: listening on ${server.port}`);
+} catch (err) {
+  console.error(`glyph server: cannot listen on ${port}: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}
