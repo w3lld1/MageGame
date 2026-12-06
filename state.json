@@ -57,6 +57,13 @@
       "id": "m3-peer-removal",
       "kind": "build",
       "milestone": "m3-client"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m3-drop-peer-packages",
+      "kind": "deps",
+      "milestone": "m3-client"
     }
   ],
   "paused": null
