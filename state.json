@@ -1,27 +1,10 @@
 {
   "version": 1,
   "tag": "m3",
-  "head": "d24547d1e8cbee46c794ee78e432c4dbfac1aeac0be00caa49d49aec7cb6d7b1",
+  "head": "789fa83b26a696917fe5d20599a891ac763bea3e47cf850d7a9e0a0c496872a6",
   "next": 9,
   "builds": 4,
-  "active": {
-    "n": 8,
-    "id": "m3-drop-peer-packages",
-    "kind": "deps",
-    "branch": "slice/m3-8",
-    "base": "d24547d1e8cbee46c794ee78e432c4dbfac1aeac0be00caa49d49aec7cb6d7b1",
-    "status": "kept",
-    "infra": 0,
-    "head": "789fa83b26a696917fe5d20599a891ac763bea3e47cf850d7a9e0a0c496872a6",
-    "report": {
-      "scenarios": {
-        "passed": 48,
-        "total": 48,
-        "passedBefore": 48
-      },
-      "reasons": []
-    }
-  },
+  "active": null,
   "milestones": {
     "m3-client": "proposed"
   },
@@ -76,7 +59,7 @@
       "milestone": "m3-client"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m3-drop-peer-packages",
       "kind": "deps",
