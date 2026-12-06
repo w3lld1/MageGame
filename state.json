@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m4",
   "head": "186db87b69d87a75f035add90a2bfff5cb642fbc955ed9cc01ce825c7462e102",
-  "next": 8,
+  "next": 9,
   "builds": 4,
-  "active": null,
+  "active": {
+    "n": 8,
+    "id": "m4-look-sprite",
+    "kind": "build",
+    "branch": "slice/m4-8",
+    "base": "186db87b69d87a75f035add90a2bfff5cb642fbc955ed9cc01ce825c7462e102",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m4-look": "proposed"
   },
