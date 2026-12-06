@@ -8,13 +8,14 @@ const SERVER_PORT = '8790';
 
 (async () => {
   execSync('npx vite build --outDir .e2e-dist --emptyOutDir', {
-    env: { ...process.env, VITE_ROOM_SERVER: `ws://127.0.0.1:${SERVER_PORT}`, VITE_NET_DELAY: '60', VITE_E2E: '1' }, stdio: 'ignore',
+    env: { ...process.env, VITE_ROOM_SERVER: `ws://127.0.0.1:${SERVER_PORT}`, VITE_NET_DELAY: '60', VITE_E2E: '1' }, stdio: ['ignore', 'ignore', 'inherit'],
   });
   // Each in its own process group, so the whole group (npm or npx and the node child) can be stopped on every way out.
   const start = (name, cmd, args, env) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], detached: true, env: { ...process.env, ...env } });
     child.on('error', (e) => console.error(`cannot start the ${name}`, e));
     const stop = () => {
+      if (child.pid === undefined) return; // never started: the error handler said why
       try { process.kill(-child.pid); } catch (e) { if (e.code !== 'ESRCH') console.error(`cannot stop the ${name}`, e); }
     };
     process.on('exit', stop);
@@ -24,17 +25,25 @@ const SERVER_PORT = '8790';
   const preview = start('preview server', 'npx', ['vite', 'preview', '--outDir', '.e2e-dist', '--port', '4174', '--strictPort']);
   preview.child.stdout.resume();
   process.on('SIGINT', () => process.exit(130));
+  process.on('SIGTERM', () => process.exit(143));
+  // Set when the room server dies, so a later timeout names the real cause.
+  let serverGone = '';
+  server.child.on('exit', (code, signal) => { serverGone = `room server exited with ${code ?? signal}`; });
   let browser = null;
   let failed = '';
   try {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('room server did not start')), 10000);
       let out = '';
-      server.child.stdout.on('data', (d) => {
+      const onData = (d) => {
         out += d;
-        if (out.includes(`glyph server: listening on ${SERVER_PORT}`)) { clearTimeout(timer); server.child.stdout.resume(); resolve(); }
-      });
-      server.child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`room server exited with ${code}`)); });
+        if (!out.includes(`glyph server: listening on ${SERVER_PORT}`)) return;
+        clearTimeout(timer);
+        server.child.stdout.off('data', onData).resume();
+        resolve();
+      };
+      server.child.stdout.on('data', onData);
+      server.child.once('exit', () => { clearTimeout(timer); reject(new Error(serverGone)); });
     });
     // Wait until the preview server answers instead of a fixed sleep.
     for (let i = 0; ; i++) {
@@ -111,7 +120,7 @@ const SERVER_PORT = '8790';
     if (!(await friend.textContent('.msg'))?.includes('не подходит')) throw new Error('a broken build link shows no error');
     if (errors.length) failed = `page errors: ${errors.join('; ')}`;
   } catch (e) {
-    failed = String(e);
+    failed = serverGone ? `${serverGone}; ${e}` : String(e);
   } finally {
     preview.stop();
     server.stop();

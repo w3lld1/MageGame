@@ -11,7 +11,7 @@ import { blend, positions } from './interp.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
 import { ARENAS } from '../rules/arena.ts';
-import { RoomRefused, createRoom, joinRoom, serverUrl, type Session } from './net.ts';
+import { RoomRefused, createRoom, joinRoom, serverUrl, type Session, type Snapshot } from './net.ts';
 import { cleanBuild } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
 import { PALETTES, Scene } from './scene.ts';
@@ -244,12 +244,23 @@ function roomUrl(code: string): string {
 function follow(session: Session): void {
   const net: Net = { session, pred: newPrediction(session.seat) };
   let lastTick = -1;
-  session.onSnap(({ state, events, ack }) => {
+  session.onSnap((snap) => {
+    // A socket listener is outside tick(): a snapshot the scene cannot take must still stop the game visibly.
+    try { onSnap(snap); } catch (e) { session.close(); showError(e); }
+  });
+  const onSnap = ({ state, events, ack }: Snapshot): void => {
     // A snapshot with an earlier tick is a new fight in the same room.
     if (battle?.net !== net || state.tick < lastTick) {
       const first = battle?.net !== net;
-      const builds = state.mages.map((m) => cleanBuild(m.build) ?? PRESETS[0]) as [Build, Build];
-      startBattle('online', builds, net, state.arena);
+      const [a, b] = state.mages.map((m) => cleanBuild(m?.build));
+      if (!a || !b) {
+        // The server accepted these builds, so the client's rules differ from the server's.
+        console.warn('Glyph: server builds fail client validation', state.mages.map((m) => m?.build));
+        session.close();
+        showMessage('Версии игры не совпадают', 'Обнови страницу с игрой и открой ссылку снова.');
+        return;
+      }
+      startBattle('online', [a, b], net, state.arena);
       if (first) showTips('online');
     }
     lastTick = state.tick;
@@ -263,12 +274,15 @@ function follow(session: Session): void {
     b.fx.consume(events, state);
     addEvents(b.stats, events);
     sound.play(events);
-  });
-  session.onClose((reason) => showMessage('Связь с сервером потеряна', reason));
+  };
+  session.onClose((reason) => showMessage('Связь с сервером потеряна', reason === 'Связь с сервером потеряна' ? 'Сервер закрыл комнату или сеть пропала.' : reason));
 }
 
-/** The title of a failed create or join: the server did not answer, or it refused. */
-const refusalTitle = (e: unknown, refused: string): string => (e instanceof RoomRefused && e.error === 'unreachable' ? 'Сервер комнат недоступен' : refused);
+/** A failed create or join: the server did not answer, it refused, or (logged) a bug on the way. */
+function showRefusal(e: unknown, refused: string): void {
+  if (!(e instanceof RoomRefused)) console.error('Glyph: room setup failed', e);
+  showMessage(e instanceof RoomRefused && e.error === 'unreachable' ? 'Сервер комнат недоступен' : refused, e instanceof Error ? e.message : String(e));
+}
 
 function showMessage(title: string, text: string): void {
   hideTips();
@@ -286,7 +300,7 @@ function showOnline(): void {
       <h2>Онлайн по ссылке</h2>
       <p>Отправь ссылку другу. Бой начнётся, когда он её откроет. Твой билд: <b>${esc(pickBuild(prefs.p1).name)}</b>.</p>
       <div class="row"><code id="url"></code></div>
-      <div class="row"><button id="copy">Скопировать ссылку</button><span id="status" class="hint">Открываю комнату…</span></div>
+      <div class="row"><button id="copy" disabled>Скопировать ссылку</button><span id="status" class="hint">Открываю комнату…</span></div>
       <button id="back">Назад</button>
     </div>`;
   const status = overlay.querySelector('#status') as HTMLElement;
@@ -300,13 +314,15 @@ function showOnline(): void {
   overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; session?.close(); showMenu(); });
   createRoom(SERVER, pickBuild(prefs.p1), chooseArena())
     .then((s) => {
-      if (cancelled) { s.close(); return; }
       session = s;
-      (overlay.querySelector('#url') as HTMLElement).textContent = roomUrl(s.code);
+      if (cancelled) { s.close(); return; }
+      const url = overlay.querySelector('#url');
+      if (url) url.textContent = roomUrl(s.code);
+      overlay.querySelector('#copy')?.removeAttribute('disabled');
       status.textContent = 'Комната открыта. Жду соперника…';
       follow(s);
     })
-    .catch((e: unknown) => { if (!cancelled) showMessage(refusalTitle(e, 'Комната не открылась'), e instanceof Error ? e.message : String(e)); });
+    .catch((e: unknown) => { session?.close(); if (!cancelled) showRefusal(e, 'Комната не открылась'); });
 }
 
 function joinFromUrl(code: string): void {
@@ -315,7 +331,7 @@ function joinFromUrl(code: string): void {
     <p>Твой билд: <b>${esc(pickBuild(prefs.p1).name)}</b>. Сменить его можно в меню после боя.</p></div>`;
   joinRoom(SERVER, code, pickBuild(prefs.p1))
     .then(follow)
-    .catch((e: unknown) => showMessage(refusalTitle(e, 'Не удалось войти в комнату'), e instanceof Error ? e.message : String(e)));
+    .catch((e: unknown) => showRefusal(e, 'Не удалось войти в комнату'));
 }
 
 function showAfterMatch(b: Battle): void {
