@@ -170,16 +170,15 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     try {
       fn();
     } catch (err) {
-      const entry = code === null ? undefined : rooms.get(code);
-      if (code !== null && entry) drop(code, entry, err);
-      else {
-        console.error('glyph server: message failed, socket closed:', err);
-        conn.ws.close(1011, 'internal error');
-      }
+      const at = code ?? conn.code; // a create or join that threw after seating the player
+      const entry = at === null ? undefined : rooms.get(at);
+      if (at !== null && entry) drop(at, entry, err);
+      else console.error('glyph server: message failed, socket closed:', err);
+      conn.ws.close(1011, 'internal error'); // drop may not know this socket yet; a second close does nothing
     }
   };
 
-  // A throw in one room's tick (a rules bug) drops that room, never the process and every other room.
+  // A throw in one room's tick or socket event (a rules bug) drops that room, never the process and every other room.
   const drop = (code: string, entry: Entry, err: unknown): void => {
     console.error(`glyph server: room ${code} dropped:`, err);
     rooms.delete(code);
@@ -191,15 +190,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
         conn.ws.close(1011, 'internal error');
       }
     }
-    // Seat 1 first: in the intro leave(0) would move seat 1 to seat 0 and leave(1) would then miss it.
-    // Each seat on its own: leave(1) may throw on the broken game, and leave(0) can still free the code.
-    for (const seat of [1, 0] as const) {
-      try {
-        entry.room.leave(seat);
-      } catch (e) {
-        console.error(`glyph server: room ${code} seat ${seat} could not leave, the code may stay taken:`, e);
-      }
-    }
+    entry.room.dispose(); // no leave(): it would run the rules code that just threw; the lobby frees the code
   };
 
   const tickRoom = (code: string, entry: Entry): void => {

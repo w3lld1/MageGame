@@ -261,7 +261,7 @@ describe('npm run server', () => {
         out += b.toString();
         if (until && out.includes(until) && !acting) {
           acting = true;
-          act(out).catch(() => {}).finally(() => child.kill('SIGTERM'));
+          act(out).catch((e: unknown) => { err += `act failed: ${String(e)}`; }).finally(() => child.kill('SIGTERM'));
         }
       });
       child.stderr.on('data', (b: Buffer) => { err += b.toString(); });
@@ -272,7 +272,7 @@ describe('npm run server', () => {
     });
   it('listens on a valid PORT and closes on SIGTERM', async () => {
     let opened = false;
-    const { code, out } = await run('0', 'glyph server: listening on', async (o) => {
+    const { code, out, err } = await run('0', 'glyph server: listening on', async (o) => {
       const ws = new WebSocket(`ws://127.0.0.1:${/listening on (\d+)/.exec(o)?.[1]}`);
       await new Promise((ok, fail) => {
         ws.addEventListener('open', ok);
@@ -281,8 +281,9 @@ describe('npm run server', () => {
       opened = true; // the printed port really accepts a client
     });
     expect(out).toMatch(/glyph server: listening on [1-9]\d*/);
-    expect(opened).toBe(true);
-    expect(code).toBe(0); // SIGTERM closed the server and the process ended by itself, not killed
+    expect(opened, err).toBe(true);
+    // SIGTERM closed the server and the process ended by itself, not killed (Windows cannot deliver signals).
+    if (process.platform !== 'win32') expect(code).toBe(0);
   });
   it.each(['', ' ', 'abc', '-1', '65536', '1e3', '0x10'])('exits 1 on a bad PORT %j', async (port) => {
     const { code, err } = await run(port);

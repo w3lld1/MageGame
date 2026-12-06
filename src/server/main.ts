@@ -13,7 +13,10 @@ try {
   console.log(`glyph server: listening on ${server.port}`);
   // Close the rooms and the port on a stop signal: as PID 1 in a container node ignores SIGTERM otherwise.
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => {
-    server.close().catch((err: unknown) => console.error('glyph server: close failed:', err));
+    server.close().catch((err: unknown) => {
+      console.error('glyph server: close failed:', err);
+      process.exitCode = 1;
+    });
   });
 } catch (err) {
   console.error(`glyph server: cannot listen on ${port}: ${err instanceof Error ? err.message : String(err)}`);
