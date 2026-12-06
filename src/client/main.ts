@@ -485,8 +485,8 @@ function tick(now: number): void {
     const aim = b.net ? [seat === 0, seat === 1] : [b.mode !== 'demo', false];
     const screen = { w: window.innerWidth, h: window.innerHeight };
     const f = b.scene.draw(shown, b.paused ? 0 : dt, screen, b.labels, pals, aim, b.paused);
-    // The grid rounds the cell to device pixels: aim with the cell as drawn.
-    view = { ...f.view, ...grid.present(f, BG) };
+    grid.present(f, BG);
+    view = f.view;
   }
 }
 

@@ -3,6 +3,7 @@ import { PRESETS } from '../src/rules/spell.ts';
 import { createGame } from '../src/rules/sim.ts';
 import { Fx } from '../src/client/fx.ts';
 import { HUD_COLS, PALETTES, Scene } from '../src/client/scene.ts';
+import { CELL_ASPECT, toCell } from '../src/client/camera.ts';
 
 const draw = (scene: Scene, w: number, h: number) =>
   scene.draw(createGame([PRESETS[0], PRESETS[1]], 0), 1 / 60, { w, h }, ['A', 'B'], [PALETTES[0], PALETTES[1]]);
@@ -36,6 +37,32 @@ describe('Scene.draw', () => {
     const f = new Scene(fx).draw(s, 1 / 60, { w: 1920, h: 1080 }, ['A', 'B'], [PALETTES[0], PALETTES[1]]);
     expect(f.world.ch.join('')).not.toContain('О');
     expect(f.hud.ch.join('')).toContain('ОТРАЖЕНО');
+  });
+
+  it('puts a Russian float text over its world point and keeps an ASCII one in the world', () => {
+    const fx = new Fx();
+    const s = createGame([PRESETS[0], PRESETS[1]], 0);
+    fx.texts.push({ x: 120, y: 60, text: 'ОТРАЖЕНО', color: '#fff', t: 1 }, { x: 60, y: 60, text: '-12', color: '#fff', t: 1 });
+    const f = new Scene(fx).draw(s, 1 / 60, { w: 1920, h: 1080 }, ['A', 'B'], [PALETTES[0], PALETTES[1]]);
+    expect(f.world.ch.join('')).toContain('-12');
+    expect(f.hud.ch.join('')).not.toContain('-12');
+    const i = f.hud.ch.join('').indexOf('ОТРАЖЕНО') + 4;
+    const at = toCell(f.view, 120, 60);
+    expect(Math.abs((i % f.hud.cols) * f.hudCellW - at.col * f.view.cellW)).toBeLessThanOrEqual(f.hudCellW);
+    expect(Math.abs(Math.floor(i / f.hud.cols) * f.hudCellW * CELL_ASPECT - at.row * f.view.cellH)).toBeLessThanOrEqual(f.hudCellW * CELL_ASPECT);
+  });
+
+  it('lays out four spell slots per side within 58 columns', () => {
+    const scene = new Scene(new Fx());
+    scene.p2Keyboard = true;
+    const f = draw(scene, 1920, 1080);
+    const row = (r: number) => f.hud.ch.slice(r * f.hud.cols, (r + 1) * f.hud.cols).join('');
+    const slots = row(6) + row(7);
+    for (const key of ['ЛКМ:', 'ПКМ:', 'Q:', 'E:', ',:', '.:', '/:', "':"]) expect(slots).toContain(key);
+    for (const r of [6, 7]) {
+      const line = row(r);
+      expect(line.slice(58, HUD_COLS - 58).trim()).toBe('');
+    }
   });
 
   it('clears the hud layer between frames', () => {

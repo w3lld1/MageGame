@@ -59,6 +59,9 @@ export function stepLanding(a: Pick<Anim, 'landT' | 'wasAir'>, m: Mage, dt: numb
 
 export const BG = '#06070b';
 
+/** Text the world layer may hold: it is strict ASCII, Russian goes to the HUD layer. */
+const ASCII_TEXT = /^[\x20-\x7e]*$/;
+
 /** Columns of the HUD layer; its cell is screen.w / HUD_COLS px wide, whatever the zoom. */
 export const HUD_COLS = 120;
 
@@ -170,7 +173,8 @@ export class Scene {
       const col = this.cx(t.x);
       const row = this.cy(t.y);
       // The world layer is strict ASCII: a Russian text goes to the HUD layer at the same point of the screen.
-      if (/^[\x20-\x7e]*$/.test(t.text)) g.text(Math.round(col - t.text.length / 2), Math.round(row), t.text, t.color);
+      if (ASCII_TEXT.test(t.text)) g.text(Math.round(col - t.text.length / 2), Math.round(row), t.text, t.color);
+      // A zero-size window has no HUD cell to divide by.
       else if (hudCellW > 0) this.hudCells.text(Math.round((col * view.cellW) / hudCellW - t.text.length / 2), Math.round((row * view.cellH) / hudCellH), t.text, t.color);
     }
     s.mages.forEach((m, i) => { if (showAim[i] && m.hp > 0 && s.phase === 'fight') this.crosshair(m, palettes[i]); });

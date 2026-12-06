@@ -1,20 +1,17 @@
 // Draws a frame of character cells on a canvas; glyphs are cached in an atlas so a full frame costs a few
 // thousand drawImage calls.
-import type { Frame, View } from './scene.ts';
-import { CELL_ASPECT } from './camera.ts';
+import type { Frame } from './scene.ts';
 import type { Cells } from './cells.ts';
+import { CELL_ASPECT } from './camera.ts';
 
 const FONT = "'DejaVu Sans Mono', 'Cascadia Mono', Consolas, Menlo, 'Liberation Mono', monospace";
+/** Glyphs kept before the atlas starts over: the camera zoom keeps making glyphs of new sizes. */
+const ATLAS_MAX = 1500;
 
 export class Grid {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private atlas = new Map<string, HTMLCanvasElement>();
-  private cw = 8;
-  private chh = 14;
-  private cols = 0;
-  private rows = 0;
-  private dpr = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -23,23 +20,18 @@ export class Grid {
     this.ctx = ctx;
   }
 
-  /** Sizes the canvas for the view in device pixels; resizing only when the view changes keeps the atlas. */
-  private fit(view: View): void {
-    const dpr = window.devicePixelRatio || 1;
-    const cw = Math.max(2, Math.floor(view.cellW * dpr));
-    const chh = Math.max(3, Math.round(cw * CELL_ASPECT));
-    // Browser zoom changes dpr and the window alike, so the same device cell still needs a new CSS size.
-    if (cw === this.cw && chh === this.chh && dpr === this.dpr && view.cols === this.cols && view.rows === this.rows) return;
-    if (cw !== this.cw || chh !== this.chh) this.atlas.clear();
-    this.cw = cw;
-    this.chh = chh;
-    this.cols = view.cols;
-    this.rows = view.rows;
-    this.dpr = dpr;
-    this.canvas.width = cw * this.cols;
-    this.canvas.height = chh * this.rows;
-    this.canvas.style.width = `${(cw * this.cols) / dpr}px`;
-    this.canvas.style.height = `${(chh * this.rows) / dpr}px`;
+  /** Sizes the canvas to the window in device pixels; both layers are laid out on the window, not on each other. */
+  private fit(dpr: number): void {
+    const w = Math.round(window.innerWidth * dpr);
+    const h = Math.round(window.innerHeight * dpr);
+    const cssW = `${w / dpr}px`;
+    const cssH = `${h / dpr}px`;
+    // Browser zoom changes dpr and the window alike: the device size may stay while the CSS size changes.
+    if (w === this.canvas.width && h === this.canvas.height && cssW === this.canvas.style.width && cssH === this.canvas.style.height) return;
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.canvas.style.width = cssW;
+    this.canvas.style.height = cssH;
   }
 
   /** A cached glyph of `w` x `h` device px: the world and the HUD layers share the atlas with their own sizes. */
@@ -47,6 +39,7 @@ export class Grid {
     const key = `${w}x${h}${color}${ch}`;
     let g = this.atlas.get(key);
     if (g) return g;
+    if (this.atlas.size >= ATLAS_MAX) this.atlas.clear();
     g = document.createElement('canvas');
     g.width = w;
     g.height = h;
@@ -62,34 +55,39 @@ export class Grid {
     return g;
   }
 
-  /** Draws a frame's world layer with its shake, then the HUD layer over it, unshaken; returns the CSS size of one cell as drawn (the mouse aim uses it). */
-  present(frame: Frame, background: string): { cellW: number; cellH: number } {
-    this.fit(frame.view);
-    const { ctx, cw, chh } = this;
-    const w = frame.world;
+  /** Draws a frame's world layer with its shake, then the HUD layer over it, unshaken. Each layer keeps its exact cell
+   * pitch in CSS px (cells snap to device pixels), so the scene's mapping from world cells to HUD cells holds. */
+  present(frame: Frame, background: string): void {
+    const dpr = window.devicePixelRatio || 1;
+    this.fit(dpr);
+    const { ctx } = this;
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const dpr = window.devicePixelRatio || 1;
-    this.layer(w, cw, chh, Math.round(frame.shake.x * cw), Math.round(frame.shake.y * chh));
-    // The HUD cell keeps its CSS size whatever the zoom: device px from the frame's hudCellW.
-    const hw = Math.max(2, Math.floor(frame.hudCellW * dpr));
-    this.layer(frame.hud, hw, Math.max(3, Math.round(hw * CELL_ASPECT)), 0, 0);
-    return { cellW: cw / dpr, cellH: chh / dpr };
+    const v = frame.view;
+    const cw = v.cellW * dpr;
+    const chh = v.cellH * dpr;
+    this.layer(frame.world, cw, chh, frame.shake.x * cw, frame.shake.y * chh);
+    this.layer(frame.hud, frame.hudCellW * dpr, frame.hudCellW * CELL_ASPECT * dpr, 0, 0);
   }
 
-  /** Draws one layer of cells `cw` x `chh` device px, offset by `ox`, `oy`. */
-  private layer(l: Cells, cw: number, chh: number, ox: number, oy: number): void {
+  /** Draws one layer of cells with a pitch of `pw` x `ph` device px, offset by `ox`, `oy`. */
+  private layer(l: Cells, pw: number, ph: number, ox: number, oy: number): void {
     const { ctx } = this;
+    const gw = Math.max(2, Math.ceil(pw));
+    const gh = Math.max(3, Math.ceil(ph));
     for (let y = 0; y < l.rows; y++) {
+      const py = Math.round(y * ph + oy);
+      const ny = Math.round((y + 1) * ph + oy);
       for (let x = 0; x < l.cols; x++) {
         const i = y * l.cols + x;
+        const px = Math.round(x * pw + ox);
         const b = l.bg[i];
         if (b) {
           ctx.fillStyle = b;
-          ctx.fillRect(x * cw + ox, y * chh + oy, cw, chh);
+          ctx.fillRect(px, py, Math.round((x + 1) * pw + ox) - px, ny - py);
         }
         const ch = l.ch[i];
-        if (ch !== ' ') ctx.drawImage(this.glyph(ch, l.fg[i], cw, chh), x * cw + ox, y * chh + oy);
+        if (ch !== ' ') ctx.drawImage(this.glyph(ch, l.fg[i], gw, gh), px, py);
       }
     }
   }
