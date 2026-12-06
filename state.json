@@ -1,22 +1,10 @@
 {
   "version": 1,
   "tag": "m3",
-  "head": "5a0ec895d85c491cb15e1329104f1949b13d5aa3607923da5508b93a3d8af052",
+  "head": "a9d390e3130bd863ee281992143726df555f2f53eada1d41851a2c46a0ec7dfd",
   "next": 4,
   "builds": 0,
-  "active": {
-    "n": 3,
-    "id": "m3-client-plan",
-    "kind": "plan",
-    "branch": "slice/m3-3",
-    "base": "5a0ec895d85c491cb15e1329104f1949b13d5aa3607923da5508b93a3d8af052",
-    "status": "kept",
-    "infra": 0,
-    "head": "a9d390e3130bd863ee281992143726df555f2f53eada1d41851a2c46a0ec7dfd",
-    "report": {
-      "reasons": []
-    }
-  },
+  "active": null,
   "milestones": {
     "m3-client": "proposed"
   },
@@ -36,7 +24,7 @@
       "milestone": "m3-client"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m3-client-plan",
       "kind": "plan",
