@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m3",
   "head": "7524e48a0ae28b9ffa6c61e7b413dcd3433020f8a4784d22ef2b8799f1533dc4",
-  "next": 7,
+  "next": 8,
   "builds": 3,
-  "active": null,
+  "active": {
+    "n": 7,
+    "id": "m3-peer-removal",
+    "kind": "build",
+    "branch": "slice/m3-7",
+    "base": "7524e48a0ae28b9ffa6c61e7b413dcd3433020f8a4784d22ef2b8799f1533dc4",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m3-client": "proposed"
   },
