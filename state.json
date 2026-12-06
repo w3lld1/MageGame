@@ -10,9 +10,17 @@
     "kind": "spec",
     "branch": "slice/m2-2",
     "base": "522549cc4a636ce353316763c1b3507be4429f4166a14ba83729097f926fc9eb",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "5984b40bff2da68eb87f4c4f8408786ebd717d854604af08e3fd68c1274e1710"
+    "head": "5984b40bff2da68eb87f4c4f8408786ebd717d854604af08e3fd68c1274e1710",
+    "report": {
+      "scenarios": {
+        "passed": 15,
+        "total": 34,
+        "passedBefore": 15
+      },
+      "reasons": []
+    }
   },
   "milestones": {
     "m2-server": "approved"
