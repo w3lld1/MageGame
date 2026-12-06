@@ -10,9 +10,17 @@
     "kind": "simplify",
     "branch": "slice/m4-14",
     "base": "4181a5c2cea3b9c1fcbb0afb75117cbf72729b58b42a8760348a29ef25417b77",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "1eb976ed688cc02bdea1c9c96bc2f6fc48b20c4f3edb327f064733e5460da154"
+    "head": "1eb976ed688cc02bdea1c9c96bc2f6fc48b20c4f3edb327f064733e5460da154",
+    "report": {
+      "scenarios": {
+        "passed": 66,
+        "total": 66,
+        "passedBefore": 66
+      },
+      "reasons": []
+    }
   },
   "milestones": {
     "m4-look": "proposed"
