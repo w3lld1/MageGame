@@ -10,8 +10,9 @@
     "kind": "build",
     "branch": "slice/m2-7",
     "base": "48fcf2020deecfc5bc9c5fe2d0b10b09d0d418f8636f0118daba9458a700cad6",
-    "status": "started",
-    "infra": 0
+    "status": "submitted",
+    "infra": 0,
+    "head": "81c4396fcb31bb639ad9712e2d7eaba73635b84176ecf34476d4c0621a815182"
   },
   "milestones": {
     "m2-server": "approved"
