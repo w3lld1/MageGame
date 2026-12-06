@@ -15,6 +15,13 @@
       "id": "m2-server-prd",
       "kind": "prd",
       "milestone": "m2-server"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m2-server-spec",
+      "kind": "spec",
+      "milestone": "m2-server"
     }
   ],
   "paused": null
