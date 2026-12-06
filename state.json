@@ -1,31 +1,21 @@
 {
   "version": 1,
   "tag": "m4",
-  "head": "c3e3d2dda1c3a2ead7671f905dd1bb2f6cc52745e27fcc352cbe9fcc0a549028",
+  "head": "4181a5c2cea3b9c1fcbb0afb75117cbf72729b58b42a8760348a29ef25417b77",
   "next": 14,
-  "builds": 9,
-  "active": {
-    "n": 13,
-    "id": "m4-look-light",
-    "kind": "build",
-    "branch": "slice/m4-13",
-    "base": "c3e3d2dda1c3a2ead7671f905dd1bb2f6cc52745e27fcc352cbe9fcc0a549028",
-    "status": "kept",
-    "infra": 0,
-    "head": "4181a5c2cea3b9c1fcbb0afb75117cbf72729b58b42a8760348a29ef25417b77",
-    "report": {
-      "scenarios": {
-        "passed": 66,
-        "total": 66,
-        "passedBefore": 65
-      },
-      "reasons": []
-    }
-  },
+  "builds": 10,
+  "active": null,
   "milestones": {
     "m4-look": "proposed"
   },
   "queue": [
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "simplify-13",
+      "kind": "simplify",
+      "milestone": "m4-look"
+    },
     {
       "status": "done",
       "discards": 0,
@@ -111,7 +101,7 @@
       "milestone": "m4-look"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m4-look-light",
       "kind": "build",
