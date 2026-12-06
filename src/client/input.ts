@@ -1,7 +1,6 @@
 // Keyboard and mouse to rules Input. Player 1: WASD + mouse. Player 2 (same computer): arrows + , . / ' with aim
 // assist, since one mouse can serve only one player.
-import { ARENA } from '../rules/data.ts';
-import { GRID } from './grid.ts';
+import { toWorld, type View } from './camera.ts';
 import { mageCenter, type Input, type State } from '../rules/sim.ts';
 
 export class Keys {
@@ -49,9 +48,8 @@ export class Keys {
   }
 
   /** Player 1: A/D run, W or Space jump/hover, Shift dash, mouse aims, LMB/RMB/Q/E (or 1-4) cast. */
-  player1(cellW: number, cellH: number): Input {
-    const aimX = this.mouse.x / cellW;
-    const aimY = (this.mouse.y / cellH / GRID.rows) * ARENA.h;
+  player1(view: View): Input {
+    const { x: aimX, y: aimY } = toWorld(view, this.mouse.x, this.mouse.y);
     const left = this.mouse.left || this.latch.left;
     const right = this.mouse.right || this.latch.right;
     this.latch.left = this.latch.right = false;

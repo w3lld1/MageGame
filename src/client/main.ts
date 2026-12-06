@@ -14,7 +14,7 @@ import { ARENAS } from '../rules/arena.ts';
 import { LOST, RoomRefused, createRoom, joinRoom, serverUrl, type Session, type Snapshot } from './net.ts';
 import { cleanBuild } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
-import { BG, PALETTES, Scene } from './scene.ts';
+import { BG, PALETTES, Scene, type View } from './scene.ts';
 import { TITLE } from './sprites.ts';
 
 type Mode = 'bot' | 'hotseat' | 'demo' | 'online';
@@ -39,8 +39,8 @@ const tips = document.getElementById('tips') as HTMLElement;
 const grid = new Grid(canvas);
 const keys = new Keys(canvas);
 const sound = new Sound();
-/** CSS size of one cell of the last drawn frame, for the mouse aim. */
-let cell = { cellW: 8, cellH: 14 };
+/** The view of the last drawn frame, for the mouse aim. */
+let view: View = { x: 0, y: 0, cols: 1, rows: 1, cellW: 8, cellH: 14 };
 
 const DIFFICULTY = [
   { name: 'Ученик', skill: 0.3 },
@@ -233,7 +233,7 @@ function showHelp(): void {
 
 function inputs(b: Battle): [Input, Input] {
   const s = b.state;
-  const p1 = b.bots[0] ? b.bots[0].think(s) : keys.player1(cell.cellW, cell.cellH);
+  const p1 = b.bots[0] ? b.bots[0].think(s) : keys.player1(view);
   const p2 = b.bots[1] ? b.bots[1].think(s) : keys.player2(s);
   return [p1, p2];
 }
@@ -448,7 +448,7 @@ function tick(now: number): void {
       acc += dt;
       while (acc >= DT) {
         acc -= DT;
-        const input = keys.player1(cell.cellW, cell.cellH);
+        const input = keys.player1(view);
         b.net.session.send(localInput(b.net.pred, input, idle()), input);
       }
     } else if (b.hitStop > 0 && !b.paused) {
@@ -484,7 +484,9 @@ function tick(now: number): void {
     const pals: [typeof PALETTES[0], typeof PALETTES[1]] = [PALETTES[0], PALETTES[1]];
     const aim = b.net ? [seat === 0, seat === 1] : [b.mode !== 'demo', false];
     const screen = { w: window.innerWidth, h: window.innerHeight };
-    cell = grid.present(b.scene.draw(shown, b.paused ? 0 : dt, screen, b.labels, pals, aim, b.paused), BG);
+    const f = b.scene.draw(shown, b.paused ? 0 : dt, screen, b.labels, pals, aim, b.paused);
+    // The grid rounds the cell to device pixels: aim with the cell as drawn.
+    view = { ...f.view, ...grid.present(f, BG) };
   }
 }
 

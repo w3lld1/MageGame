@@ -1,8 +1,7 @@
 // Client-only visual effects: particles, beam flashes, damage numbers, dash ghosts and screen shake.
 // They are fed by the GameEvents of the rules and never change the game.
-import { ARENA, type Element } from '../rules/data.ts';
+import type { Element } from '../rules/data.ts';
 import { mageCenter, type GameEvent, type State } from '../rules/sim.ts';
-import { GRID } from './grid.ts';
 
 export const ELEMENT_COLOR: Record<Element | 'lava', string[]> = {
   fire: ['#fff2b0', '#ffc845', '#ff8a2a', '#e8481c', '#8a2310'],
@@ -225,6 +224,3 @@ export class Fx {
     this.shake = Math.max(0, this.shake - dt * 4);
   }
 }
-
-/** World y to grid row (the arena height maps onto the grid rows). */
-export const row = (y: number): number => (y / ARENA.h) * GRID.rows;
