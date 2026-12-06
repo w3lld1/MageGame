@@ -1,8 +1,8 @@
 // Every balance number of the game lives here (GDD: "Числа лежат в одном файле").
 // Units: square world units (wu), seconds, wu/s; y grows downwards. The arena is 240 x 120 wu. The rules do not know
-// the render grid: the client maps the arena onto it (240 x 70 characters by default, see src/client/grid.ts).
-// Vertical numbers were tuned on that reference grid, so they are written as `n * ROW`, ROW being the height of one
-// reference row in wu.
+// the screen: the client draws the world through its camera (src/client/camera.ts).
+// Vertical numbers were tuned on the old reference grid of 240 x 70 characters, so they are written as `n * ROW`, ROW
+// being the height of one reference row in wu.
 
 export const ARENA = { w: 240, h: 120 } as const;
 /** Height of one reference row in wu (120 / 70); a tuning unit, not a link to the renderer. */

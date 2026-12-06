@@ -198,9 +198,9 @@ export class Scene {
         for (let x = x0; x < x1; x++) {
           if (pillar) {
             const edge = x === x0 || x === x1 - 1;
-            g.put(x, y, edge ? '|' : (y % 3 === 0 ? '=' : '#'), edge ? '#9aa3b5' : '#4a5163');
+            g.put(x, y, edge ? '|' : ((y - y0) % 3 === 0 ? '=' : '#'), edge ? '#9aa3b5' : '#4a5163');
           } else if (y === y0) g.put(x, y, x === x0 ? '[' : x === x1 - 1 ? ']' : '=', '#b8c0d0');
-          else g.put(x, y, (x - x0 + y) % 4 === 0 ? '#' : ((x - x0) * 7 + y) % 5 === 0 ? '%' : ':', '#4a5163');
+          else g.put(x, y, (x - x0 + y - y0) % 4 === 0 ? '#' : ((x - x0) * 7 + y - y0) % 5 === 0 ? '%' : ':', '#4a5163');
         }
       }
       if (!pillar) {
@@ -225,7 +225,7 @@ export class Scene {
           else if (wave > -0.4) g.put(x, y, '~', '#ffa53a');
           else g.put(x, y, '_', '#ff7a1a');
         } else {
-          const n = Math.sin(w * 0.5 + y * 1.3 + this.t * 3) + wave * 0.5;
+          const n = Math.sin(w * 0.5 + (y - top) * 1.3 + this.t * 3) + wave * 0.5;
           const c = depth < 2 ? '#ff6a1a' : depth < 5 ? '#d8420f' : '#8a1e0a';
           g.put(x, y, n > 1 ? '%' : n > 0 ? '#' : n > -1 ? '=' : '~', c);
           g.setBg(x, y, depth < 3 ? '#2a0c04' : '#1a0602');
@@ -251,11 +251,11 @@ export class Scene {
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           const edge = y === y0 || y === y1 - 1 || x === x0 || x === x1 - 1;
-          const crack = ((x * 13 + y * 7) % 10) / 10 < dmg * 0.9;
+          const crack = (((x - x0) * 13 + (y - y0) * 7) % 10) / 10 < dmg * 0.9;
           let ch: string;
-          if (b.element === 'ice') ch = crack ? (x % 2 ? '/' : '\\') : edge ? (y === y0 || y === y1 - 1 ? '=' : '[') : '#';
-          else if (b.element === 'fire') ch = crack ? '.' : Math.sin(x * 2 + y + this.t * 12) > 0 ? '^' : '%';
-          else ch = crack ? ' ' : Math.sin(x * 3 - y * 2 + this.t * 20) > 0.3 ? '~' : '#';
+          if (b.element === 'ice') ch = crack ? ((x - x0) % 2 ? '/' : '\\') : edge ? (y === y0 || y === y1 - 1 ? '=' : '[') : '#';
+          else if (b.element === 'fire') ch = crack ? '.' : Math.sin((x - x0) * 2 + y - y0 + this.t * 12) > 0 ? '^' : '%';
+          else ch = crack ? ' ' : Math.sin((x - x0) * 3 - (y - y0) * 2 + this.t * 20) > 0.3 ? '~' : '#';
           if (ch === ' ') continue;
           g.put(x, y, ch, fading ? col[4] : edge ? col[1] : col[2]);
         }
@@ -310,7 +310,7 @@ export class Scene {
         const x = cc.x + Math.cos(dir) * d;
         const y = cc.y + Math.sin(dir) * d;
         if (x < 0 || x > ARENA.w || y < 0 || y > ARENA.h) break;
-        const on = (d + Math.floor(this.t * 30)) % 4 < 1 + k * 3;
+        const on = (Math.floor(d / CELL_WU.x) + Math.floor(this.t * 30)) % 4 < 1 + k * 3;
         if (on) g.put(this.cx(x), this.cy(y), k >= 1 ? '-' : '.', k >= 1 ? col[1] : col[3]);
       }
     }
@@ -326,7 +326,7 @@ export class Scene {
       for (let d = 0; d < len; d += 0.7) {
         const x = f.x1 + dx * d;
         const y = f.y1 + dy * d;
-        const jag = f.element === 'lightning' ? Math.sin(d * 1.7 + this.t * 60) * 1.5 : 0;
+        const jag = f.element === 'lightning' ? Math.sin((d / CELL_WU.x) * 1.7 + this.t * 60) * 1.5 : 0;
         const c = this.cx(x);
         const r = this.cy(y + jag);
         this.grid.put(c, r, Math.abs(dy) > 0.7 ? '|' : '=', k > 0.5 ? col[0] : col[1]);
