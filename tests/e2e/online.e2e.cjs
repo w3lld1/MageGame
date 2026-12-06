@@ -106,24 +106,55 @@ const SERVER_PORT = '8790';
     await host.waitForTimeout(600);
     const hostAfter = await mageX(guest, 0);
     if (!(hostAfter < hostBefore - 5)) throw new Error(`creator mage did not move on the friend's screen: ${hostBefore} -> ${hostAfter}`);
-    // An opponent who leaves in the intro (1.5 s) sends the creator back to the waiting screen; the next one starts a new fight.
-    const creator = await browser.newPage();
-    watch(creator, 'creator');
-    await creator.goto('http://localhost:4174/');
+    // An opponent who leaves in the intro (1.5 s) sends the one who stays to the waiting screen with the same link,
+    // in seat 0; the next opponent starts a new fight. First the friend leaves, then the creator.
+    const fresh = async (who, url = 'http://localhost:4174/') => { const p = await browser.newPage(); watch(p, who); await p.goto(url); return p; };
+    const fighting = (page) => page.waitForSelector('#overlay.hidden', { state: 'attached', timeout: 15000 });
+    const waiting = (page, url) => page.waitForFunction((u) => document.querySelector('#overlay')?.textContent?.includes('Соперник вышел')
+      && document.querySelector('#overlay code')?.textContent === u, url, { timeout: 10000 });
+    const seatOf = (page) => page.evaluate(() => window.__glyph()?.seat);
+    const creator = await fresh('creator');
     await creator.click('#online');
     await creator.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Жду'), null, { timeout: 10000 });
     const room = await creator.textContent('#url');
-    const quitter = await browser.newPage();
-    await quitter.goto(room);
-    await creator.waitForSelector('#overlay.hidden', { state: 'attached', timeout: 15000 });
+    if (!room) throw new Error('no room link on the creator page');
+    const quitter = await fresh('quitter', room);
+    await fighting(creator);
     await quitter.close();
-    await creator.waitForFunction((u) => document.querySelector('#overlay')?.textContent?.includes('Соперник вышел')
-      && document.querySelector('#overlay code')?.textContent === u, room, { timeout: 10000 });
-    const second = await browser.newPage();
-    watch(second, 'second');
-    await second.goto(room);
-    await creator.waitForSelector('#overlay.hidden', { state: 'attached', timeout: 15000 });
-    if ((await creator.evaluate(() => window.__glyph()?.seat)) !== 0) throw new Error('creator lost seat 0 after the opponent left');
+    await waiting(creator, room);
+    const second = await fresh('second', room);
+    await fighting(creator);
+    await fighting(second);
+    await creator.close();
+    await waiting(second, room);
+    const third = await fresh('third', room);
+    await fighting(second);
+    if ((await seatOf(second)) !== 0 || (await seatOf(third)) !== 1) throw new Error(`wrong seats after the creator left: ${await seatOf(second)}, ${await seatOf(third)}`);
+    // The friend moved to seat 0: its keys move mage 0 on the new opponent's screen (input numbers still accepted).
+    await second.waitForFunction(() => window.__glyph()?.state.phase === 'fight', null, { timeout: 10000 });
+    const movedBefore = await mageX(third, 0);
+    await second.mouse.move(100, 300);
+    await second.keyboard.down('KeyA');
+    await second.waitForTimeout(600);
+    await second.keyboard.up('KeyA');
+    await second.waitForTimeout(600);
+    const movedAfter = await mageX(third, 0);
+    if (!(movedAfter < movedBefore - 5)) throw new Error(`seat 0 after the move did not move on the opponent's screen: ${movedBefore} -> ${movedAfter}`);
+    const own = await second.evaluate(() => window.__glyph()?.predicted?.mages[0].x);
+    if (typeof own !== 'number' || Math.abs(own - movedAfter) > 10) throw new Error(`seat 0 prediction is off: ${own} vs ${movedAfter}`);
+    // Esc on the waiting screen leaves the room for the menu.
+    await third.close();
+    await second.close();
+    const lone = await fresh('lone');
+    await lone.click('#online');
+    await lone.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Жду'), null, { timeout: 10000 });
+    const loneRoom = await lone.textContent('#url');
+    const visitor = await fresh('visitor', loneRoom);
+    await fighting(lone);
+    await visitor.close();
+    await waiting(lone, loneRoom);
+    await lone.keyboard.press('Escape');
+    await lone.waitForSelector('#online', { timeout: 5000 });
     // A friend's build link opens the builder with that build, then the address is the plain page again.
     const friend = await browser.newPage();
     watch(friend, 'friend');

@@ -73,7 +73,7 @@ describe('host input queue and acks', () => {
     expect(unconfirmed([q(3), q(4), q(5)], 4).map((u) => u.seq)).toEqual([5]);
     expect(unconfirmed([q(3), q(4)], 0).map((u) => u.seq)).toEqual([3, 4]);
   });
-  it('input numbers from the peer are positive safe integers or 0', () => {
+  it('input numbers from the other side are positive safe integers or 0', () => {
     for (const bad of [NaN, Infinity, -3, 0, 1.5, '7', null, undefined, Number.MAX_SAFE_INTEGER + 2]) expect(cleanSeq(bad)).toBe(0);
     expect(cleanSeq(42)).toBe(42);
   });

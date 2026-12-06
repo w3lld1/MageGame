@@ -28,6 +28,9 @@ interface Net {
 /** The room server: VITE_ROOM_SERVER, or the page host on the default port. */
 const SERVER = serverUrl(import.meta.env.VITE_ROOM_SERVER as string | undefined, location);
 
+/** Set while the room waits for a new opponent: Esc or «В меню» leaves it. */
+let leaveRoom: (() => void) | null = null;
+
 const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
@@ -97,6 +100,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
   if (battle?.net && battle.net !== net) battle.net.session.close();
   // Keep the input numbers growing across fights of one session: the server drops numbers it has already seen.
   if (net) net.pred = { ...newPrediction(net.session.seat), seq: net.pred.seq };
+  leaveRoom = null;
   const fx = new Fx();
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
@@ -283,11 +287,13 @@ function follow(session: Session): void {
 function showOpponentLeft(session: Session): void {
   hideTips();
   battle = null; // stops sending input; the session stays open
+  keys.clearPressed();
   overlay.classList.remove('hidden');
   canvas.classList.add('dim');
   overlay.innerHTML = `<div class="panel menu"><h2>Онлайн по ссылке</h2><p>Соперник вышел. Жду нового соперника…</p>
     <div class="row"><code>${esc(roomUrl(session.code))}</code></div><button id="back" class="big">В меню</button></div>`;
-  overlay.querySelector('#back')?.addEventListener('click', () => { session.close(); history.replaceState(null, '', location.pathname); showMenu(); });
+  leaveRoom = () => { leaveRoom = null; session.close(); history.replaceState(null, '', location.pathname); showMenu(); };
+  overlay.querySelector('#back')?.addEventListener('click', leaveRoom);
 }
 
 /** A failed create or join: the server did not answer, it refused, or (logged) a bug on the way. */
@@ -298,6 +304,7 @@ function showRefusal(e: unknown, refused: string): void {
 
 function showMessage(title: string, text: string): void {
   hideTips();
+  leaveRoom = null;
   if (battle?.net) battle.net.session.close();
   battle = null;
   overlay.classList.remove('hidden');
@@ -423,6 +430,7 @@ function tick(now: number): void {
     savePrefs();
     flashNote(prefs.muted ? 'Звук выключен (M)' : 'Звук включён (M)');
   }
+  if (!b && leaveRoom && keys.take('Escape')) leaveRoom();
   if (b) {
     if (b.mode !== 'demo') {
       if (keys.take('Escape')) { if (b.net) { b.net.session.close(); battle = null; } history.replaceState(null, '', location.pathname); showMenu(); return; }

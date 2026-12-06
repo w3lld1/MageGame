@@ -235,7 +235,7 @@ describe('build data', () => {
   });
 });
 
-describe('online input from the peer', () => {
+describe('online input from the other side', () => {
   it('clamps and rebuilds an untrusted input', async () => {
     const { cleanInput, cleanBuild } = await import('../src/rules/clean.ts');
     const i = cleanInput({ mx: 99, jump: 'yes', aimX: NaN, aimY: 1e9, cast: [true, 1, null] });
