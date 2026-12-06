@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m3",
   "head": "f2061a8f0d7a1d8c2efc0069f8717ba282fcb05e4041d56fa49f75ca56a31ab9",
-  "next": 6,
+  "next": 7,
   "builds": 2,
-  "active": null,
+  "active": {
+    "n": 6,
+    "id": "m3-client-online",
+    "kind": "build",
+    "branch": "slice/m3-6",
+    "base": "f2061a8f0d7a1d8c2efc0069f8717ba282fcb05e4041d56fa49f75ca56a31ab9",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m3-client": "proposed"
   },
