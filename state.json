@@ -15,6 +15,13 @@
       "id": "m4-look-prd",
       "kind": "prd",
       "milestone": "m4-look"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m4-look-spec",
+      "kind": "spec",
+      "milestone": "m4-look"
     }
   ],
   "paused": null
