@@ -30,7 +30,10 @@ async function client(port: number) {
   const state = { closed: false };
   ws.addEventListener('message', (e) => msgs.push(JSON.parse(String(e.data)) as ServerMessage));
   ws.addEventListener('close', () => { state.closed = true; });
-  await new Promise((r) => ws.addEventListener('open', r));
+  await new Promise((ok, fail) => {
+    ws.addEventListener('open', ok);
+    ws.addEventListener('error', fail);
+  });
   return { ws, msgs, state, send: (m: unknown) => ws.send(JSON.stringify(m)) };
 }
 
@@ -74,6 +77,20 @@ describe('room server', () => {
       acks.push(snap?.t === 'snap' ? snap.ack : -1);
     }
     expect(acks).toEqual([1, 1, LIMITS.seqJump]);
+  });
+
+  it('ignores create and join from a connection that already has a seat', async () => {
+    const s = await server();
+    const c = await client(s.port);
+    c.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
+    await until(() => c.msgs.length > 0);
+    const before = s.received();
+    c.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
+    c.send({ t: 'join', v: PROTOCOL, code: 'zz', build: PRESETS[0] });
+    await until(() => s.received() >= before + 2);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(c.msgs).toEqual([{ t: 'seat', v: PROTOCOL, code: 'r1', seat: 0 }]);
+    expect(s.rooms()).toBe(1);
   });
 
   it('refuses a message without v as bad-version and closes', async () => {

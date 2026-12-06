@@ -43,6 +43,7 @@ const MESSAGES: Record<Exclude<Refusal, RoomError>, string> = {
   'bad-version': 'Версия игры устарела, обновите страницу',
 };
 
+/** Opens the port and resolves once it listens; rejects when the port cannot be bound. */
 export async function startServer(options: ServerOptions = {}): Promise<RoomServer> {
   const limits: Limits = { ...LIMITS, ...options.limits };
   const lobby = createLobby(options.makeCode);
@@ -51,9 +52,14 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
 
   const wss = new WebSocketServer({ port: options.port ?? 8787, maxPayload: limits.maxMessageBytes });
   await new Promise<void>((ok, fail) => {
-    wss.once('listening', ok);
+    wss.once('listening', () => {
+      wss.off('error', fail);
+      ok();
+    });
     wss.once('error', fail);
   });
+  // An accept failure later (EMFILE under a connection flood) must not kill every room.
+  wss.on('error', (err) => console.error('glyph server:', err));
 
   const send = (conn: Conn, msg: ServerMessage): void => {
     if (conn.ws.readyState === conn.ws.OPEN) conn.ws.send(JSON.stringify(msg));
@@ -72,13 +78,9 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
         send(conn, { t: 'refused', v: PROTOCOL, error: entry.error, message: entry.message });
         return;
       }
-      const room = lobby.room(entry.code);
-      if (!room) return;
-      if (entry.seat === 0) rooms.set(entry.code, { room, conns: [conn, null] });
-      else {
-        const r = rooms.get(entry.code);
-        if (r) r.conns[1] = conn;
-      }
+      // The lobby just seated this player, so the room and (for seat 1) its entry exist.
+      if (entry.seat === 0) rooms.set(entry.code, { room: lobby.room(entry.code) as Room, conns: [conn, null] });
+      else (rooms.get(entry.code) as Entry).conns[1] = conn;
       conn.code = entry.code;
       conn.seat = entry.seat;
       send(conn, { t: 'seat', v: PROTOCOL, code: entry.code, seat: entry.seat });
