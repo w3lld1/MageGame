@@ -82,13 +82,22 @@ const SERVER_PORT = '8790';
     if (arenas[0] !== arenas[1]) throw new Error(`host and guest play different arenas: ${arenas}`);
     await guest.mouse.move(100, 300);
     await guest.keyboard.down('KeyA');
-    await guest.waitForTimeout(400);
     // Each message waits 60 ms (VITE_NET_DELAY), so the host's view of the guest is two delays behind the keys;
-    // the guest's prediction of its own mage must run ahead of the last snapshot while the key is held.
-    const lead = await guest.evaluate(() => { const g = window.__glyph(); return g.state.mages[1].x - g.predicted.mages[1].x; });
-    console.log(`prediction lead ${lead.toFixed(1)} wu`);
+    // the guest's prediction of its own mage must run ahead of the last snapshot while the key is held. The lead is
+    // the largest seen over 800 ms of frames from the key press: it saws with every snapshot, and on a slow CI runner
+    // one sample could land right after a burst of late snapshots (2.8 wu seen there, 4.8-7 locally).
+    const lead = await guest.evaluate(() => new Promise((done) => {
+      let best = -Infinity;
+      const t0 = performance.now();
+      const sample = () => {
+        const g = window.__glyph();
+        best = Math.max(best, g.state.mages[1].x - g.predicted.mages[1].x);
+        if (performance.now() - t0 < 800) requestAnimationFrame(sample); else done(best);
+      };
+      sample();
+    }));
+    console.log(`prediction lead ${lead.toFixed(1)} wu, arena ${arenas[0]}`);
     if (!(lead > 3)) throw new Error(`guest prediction does not run ahead of the snapshot: lead ${lead}`);
-    await guest.waitForTimeout(400);
     await guest.keyboard.up('KeyA');
     await guest.waitForTimeout(600);
     const [onHost, onGuest] = [await guestX(host), await guestX(guest)];
