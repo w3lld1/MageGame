@@ -17,6 +17,7 @@ export class Grid {
   private chh = 14;
   private cols = 0;
   private rows = 0;
+  private dpr = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -30,12 +31,14 @@ export class Grid {
     const dpr = window.devicePixelRatio || 1;
     const cw = Math.max(2, Math.floor(view.cellW * dpr));
     const chh = Math.max(3, Math.round(cw * CELL_ASPECT));
-    if (cw === this.cw && chh === this.chh && view.cols === this.cols && view.rows === this.rows) return;
+    // Browser zoom changes dpr and the window alike, so the same device cell still needs a new CSS size.
+    if (cw === this.cw && chh === this.chh && dpr === this.dpr && view.cols === this.cols && view.rows === this.rows) return;
     if (cw !== this.cw || chh !== this.chh) this.atlas.clear();
     this.cw = cw;
     this.chh = chh;
     this.cols = view.cols;
     this.rows = view.rows;
+    this.dpr = dpr;
     this.canvas.width = cw * this.cols;
     this.canvas.height = chh * this.rows;
     this.canvas.style.width = `${(cw * this.cols) / dpr}px`;

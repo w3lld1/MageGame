@@ -68,7 +68,8 @@ export interface Screen { w: number; h: number }
 /** The part of the world a frame shows: its top-left world point, its size in cells and the CSS px of one cell. */
 export interface View { x: number; y: number; cols: number; rows: number; cellW: number; cellH: number }
 
-/** One frame as data: the world layer, the HUD layer (Russian allowed) and the screen shake in cells. */
+/** One frame as data: the world layer, the HUD layer (Russian allowed) and the screen shake in cells. The layers are
+ * the scene's own buffers, reused by the next `draw`: present a frame before drawing the next one. */
 export interface Frame {
   view: View;
   world: Cells;
@@ -151,7 +152,8 @@ export class Scene {
     const cellW = Math.min(screen.w / GRID.cols, screen.h / (GRID.rows * CELL_ASPECT));
     const view = { x: 0, y: 0, cols: GRID.cols, rows: GRID.rows, cellW, cellH: cellW * CELL_ASPECT };
     const hudCellW = screen.w / HUD_COLS;
-    const hudRows = Math.floor(screen.h / (hudCellW * CELL_ASPECT));
+    // A zero-size window (a collapsed iframe) gives an empty HUD instead of an invalid array length.
+    const hudRows = hudCellW > 0 ? Math.max(0, Math.floor(screen.h / (hudCellW * CELL_ASPECT))) : 0;
     if (hudRows !== this.hudCells.rows) this.hudCells = new Cells(HUD_COLS, hudRows);
     const sh = this.fx.shake;
     const shake = { x: sh ? (this.rand() - 0.5) * sh : 0, y: sh ? (this.rand() - 0.5) * sh * 0.5 : 0 };
