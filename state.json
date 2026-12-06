@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m4",
   "head": "c45e8e05c4754475d6b2b519ac17f8d369f9c59f17ff12da711f088c6efcc1fc",
-  "next": 5,
+  "next": 6,
   "builds": 1,
-  "active": null,
+  "active": {
+    "n": 5,
+    "id": "m4-look-camera",
+    "kind": "build",
+    "branch": "slice/m4-5",
+    "base": "c45e8e05c4754475d6b2b519ac17f8d369f9c59f17ff12da711f088c6efcc1fc",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m4-look": "proposed"
   },
