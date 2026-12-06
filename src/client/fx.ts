@@ -10,6 +10,9 @@ export const ELEMENT_COLOR: Record<Element | 'lava', string[]> = {
   lava: ['#fff2b0', '#ffb030', '#ff6a1a', '#c8300e', '#6a140a'],
 };
 
+/** The chars of the flash ring of a hit, in turn. */
+export const RING_CHARS = ['*', '+', "'"];
+
 export interface Particle {
   x: number; // world units
   y: number;
@@ -81,17 +84,18 @@ export class Fx {
         case 'hit': {
           if (e.damage >= 1) {
             this.texts.push({ x: e.x, y: e.y - 18, text: `-${Math.round(e.damage)}`, color: ELEMENT_COLOR[e.element][1], t: 0.9 });
-            this.spark(e.x, e.y, e.element, Math.min(60, 10 + e.damage * 2.5), 110);
-            // A flash ring: with drag 3 the speed carries it out to about 12 wu in 0.15 s.
+            this.spark(e.x, e.y, e.element, Math.min(60, Math.round(10 + e.damage * 2.5)), 110);
+            // A flash ring: at 60 fps, drag 3 stops it at about 12 wu after 0.15 s.
             const n = Math.min(36, 12 + Math.round(e.damage * 1.2));
             for (let k = 0; k < n; k++) {
               const a = (k / n) * Math.PI * 2 + this.rand() * 0.2;
               const v = 95 * (0.9 + this.rand() * 0.2);
               this.particles.push({
                 x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3, max: 0.3, heat: 0,
-                colors: ELEMENT_COLOR[e.element], gravity: 0, drag: 3, ch: k % 3 === 0 ? '*' : k % 3 === 1 ? '+' : "'",
+                colors: ELEMENT_COLOR[e.element], gravity: 0, drag: 3, ch: RING_CHARS[k % 3],
               });
             }
+            // A hot core that barely moves: it lights the point of impact.
             this.spark(e.x, e.y, e.element, 2, 4, { max: 0.4, heat: 2.5, drag: 6 });
             this.shake = Math.max(this.shake, Math.min(1.2, e.damage / 18));
           }
