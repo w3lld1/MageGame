@@ -18,6 +18,19 @@ describe('room lobby', () => {
     expect(lobby.room('aaa')).not.toBe(lobby.room('bbb'));
   });
 
+  it('dispose frees the code at once, and a stale handle cannot drop a newer room', () => {
+    const lobby = createLobby(() => 'same');
+    lobby.create(PRESETS[0], 0);
+    lobby.join('same', PRESETS[1]);
+    const old = lobby.room('same')!;
+    old.dispose();
+    expect(lobby.room('same')).toBeNull();
+    expect(old.state()).toBeNull();
+    expect(lobby.create(PRESETS[0], 0).ok).toBe(true);
+    old.dispose();
+    expect(lobby.room('same')).not.toBeNull();
+  });
+
   it('throws instead of hanging when every code is taken', () => {
     let calls = 0;
     const lobby = createLobby(() => (calls++, 'same'));

@@ -39,6 +39,8 @@ export interface Room {
    * stands, and the room goes once both seats have left. A repeated leave does nothing.
    */
   leave(seat: Seat): void;
+  /** The room goes at once without touching the rules state (the server drops a room whose rules threw). */
+  dispose(): void;
   /** A copy of the rules state, null before the fight. */
   state(): State | null;
 }
@@ -143,11 +145,17 @@ function createRoom(code: string, arena: number, first: Build, close: () => void
       if (game.round === 1 && game.phase === 'intro') reopen(seat);
       else forfeit(game, seat);
     },
+    dispose() {
+      game = null;
+      builds.length = 0;
+      close();
+    },
     state: () => (game ? structuredClone(game) : null),
     full: () => builds.length === 2,
     seat(build) {
+      const next = createGame([builds[0], build], arena); // first: a throw leaves the room joinable
       builds.push(build);
-      game = createGame([builds[0], build], arena);
+      game = next;
     },
   };
 }
