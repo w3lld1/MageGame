@@ -105,7 +105,8 @@ the acceptance scenarios), and a test that throws an error whose text matches `a
 also stays hidden while any scenario is red. A scenario's name must not come from product data: a `build` slice that
 adds data would add a scenario, and a new scenario that is not green discards it. The
 reviewers look for both. A worker that runs as an agent of the watchdog's session shares its container and
-can reach the watchdog's clone: the same two checks stop it. So keep
+can reach the watchdog's clone (its grafts, config and merge drivers, so also the check of a clean merge of `main`):
+the same two checks stop it. So keep
 secrets out of the loop's environment: until the judge runs in a sandbox, they are within a slice's reach.
 
 ## A milestone in the gated mode

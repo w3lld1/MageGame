@@ -23,7 +23,7 @@ of them. The owner edits it when the loop works badly; an iteration never does.
      Name scenarios by hand, never from product data (a list of spells, arenas): a scenario that a later `build`
      slice adds by adding data is a discard.
    - `plan`: Skill `ponytail`, then `/ecc-plan` for the milestone. Write only `.claude/plans/<name>.plan.md`; it names
-     the PRD file. Do not wait for approval and do not edit the PRD: the milestone is already approved, the loop
+     the PRD file. Do not wait for approval and do not edit the PRD: the milestone is approved (or needs no approval with `decisions: loop`), the loop
      tracks its status.
    - `build`: Skill `ponytail` (full) and Skill `tdd-workflow`. Implement one task of the plan with its unit tests.
      Aim at one more green acceptance scenario: one that the base already has and that is red there. A test you add

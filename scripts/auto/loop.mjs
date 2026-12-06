@@ -16,7 +16,7 @@
 // milestone or decide on a blocked slice), idle, pause (with the reason). Any other action carries an `ask` field
 // too while the owner owes an answer, so the question reaches him while the loop goes on with what it can.
 // Events: add --id --kind --milestone [--before <id>] | approve --milestone | started --n | submitted --head |
-// verdict --report | park --note (the iteration stops: a question for the owner, a missing package, a slice too
+// verdict --report | park --note [--n] (the iteration stops: a question for the owner, a missing package, a slice too
 // large) | advance | split --id --into a,b (a slice discarded twice, or a parked one) | unblock --id [--note] |
 // drop --id | pause --reason | resume | adopt (the owner accepts what someone else pushed to the loop's branches;
 // `adopt --to <sha>` is the loop's own, after the action `adopt`, and accepts only a clean merge of main).
@@ -161,6 +161,8 @@ export function apply(state, policy, event, o, trunk) {
   } else if (event === 'park') {
     need('note');
     if (!['started', 'submitted'].includes(s.active?.status)) fail('no running iteration to park');
+    // A worker of an iteration that an adopt abandoned must not park the one that replaced it.
+    if (o.n !== undefined && s.active.n !== Number(o.n)) fail(`iteration ${o.n} is not running: ${s.active.n} is`);
     Object.assign(item(s.active.id), { status: 'blocked', parked: true, note: o.note });
     row('parked', { reasons: [o.note] });
     s.active = null;
@@ -271,20 +273,22 @@ function mainMerge(repo, head, trunk, main) {
   if (first !== head || !second || extra || !line.has(second)) return false;
   const merged = run(['merge-tree', '--write-tree', first, second]);
   if (merged.status === 1) return false; // a conflict: whatever resolved it is not main's
-  if (merged.status !== 0) throw new Error(`could not check whether auto/<tag> is a merge of main: git merge-tree: ${(merged.stderr ?? '').trim() || 'killed'}`);
+  if (merged.status !== 0) throw new Error(`could not check whether auto/<tag> is a merge of main: git merge-tree: ${(merged.stderr ?? '').trim() || merged.error?.message || 'killed'}`);
   return merged.stdout.split('\n')[0] === git(repo, ['rev-parse', `${trunk}^{tree}`], { env }).trim();
 }
 
 /** `mainMerge` for this loop's state, only where it matters: `decisions: loop` and a branch that moved. */
-const mergedMain = (loop, state, policy, at) => policy.decisions === 'loop' && !state.paused && !!at.trunk && at.trunk !== state.head && mainMerge(loop.repo, state.head, at.trunk, at.main);
+const mergedMain = (loop, state, policy, at) => policy.decisions === 'loop' && !state.paused && state.active?.status !== 'kept' && !!at.trunk && at.trunk !== state.head && mainMerge(loop.repo, state.head, at.trunk, at.main);
 
 /** The next action, for `tick` and after `record`: a merge that cannot be checked pauses the loop with git's error. */
 function nextAction(loop, state, policy, at) {
+  let merged;
   try {
-    return next(state, policy, at.trunk, mergedMain(loop, state, policy, at));
+    merged = mergedMain(loop, state, policy, at);
   } catch (err) {
     return { action: 'pause', reason: err.message };
   }
+  return next(state, policy, at.trunk, merged);
 }
 
 function init(o) {
