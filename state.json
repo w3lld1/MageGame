@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m2",
   "head": "49ba680e4094784c20c8e25bea0c33742c16b2b43786c01e89bb6709288e6bab",
-  "next": 1,
+  "next": 2,
   "builds": 0,
-  "active": null,
+  "active": {
+    "n": 1,
+    "id": "m2-server-prd",
+    "kind": "prd",
+    "branch": "slice/m2-1",
+    "base": "49ba680e4094784c20c8e25bea0c33742c16b2b43786c01e89bb6709288e6bab",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m2-server": "proposed"
   },
