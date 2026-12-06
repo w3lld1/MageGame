@@ -1,33 +1,16 @@
 {
   "version": 1,
   "tag": "m4",
-  "head": "4181a5c2cea3b9c1fcbb0afb75117cbf72729b58b42a8760348a29ef25417b77",
+  "head": "1eb976ed688cc02bdea1c9c96bc2f6fc48b20c4f3edb327f064733e5460da154",
   "next": 15,
   "builds": 10,
-  "active": {
-    "n": 14,
-    "id": "simplify-13",
-    "kind": "simplify",
-    "branch": "slice/m4-14",
-    "base": "4181a5c2cea3b9c1fcbb0afb75117cbf72729b58b42a8760348a29ef25417b77",
-    "status": "kept",
-    "infra": 0,
-    "head": "1eb976ed688cc02bdea1c9c96bc2f6fc48b20c4f3edb327f064733e5460da154",
-    "report": {
-      "scenarios": {
-        "passed": 66,
-        "total": 66,
-        "passedBefore": 66
-      },
-      "reasons": []
-    }
-  },
+  "active": null,
   "milestones": {
     "m4-look": "proposed"
   },
   "queue": [
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "simplify-13",
       "kind": "simplify",
