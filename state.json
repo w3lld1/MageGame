@@ -5,7 +5,17 @@
   "next": 1,
   "builds": 0,
   "active": null,
-  "milestones": {},
-  "queue": [],
+  "milestones": {
+    "m4-look": "proposed"
+  },
+  "queue": [
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m4-look-prd",
+      "kind": "prd",
+      "milestone": "m4-look"
+    }
+  ],
   "paused": null
 }
