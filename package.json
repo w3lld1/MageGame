@@ -10,6 +10,7 @@
     "acceptance": "vitest run tests/acceptance/ --passWithNoTests --reporter=junit --outputFile=reports/acceptance.xml",
     "lint": "tsc --noEmit",
     "balance": "node --experimental-strip-types tools/balance.ts",
+    "server": "node --experimental-strip-types src/server/main.ts",
     "e2e": "node tests/e2e/online.e2e.cjs"
   },
   "devDependencies": {
