@@ -56,8 +56,10 @@ live in `tests/acceptance/`: `npm test` skips them, `npm run acceptance` runs th
 
 - **Rules module is pure.** `src/rules/` has no DOM and no `Math.random`: the client, the bots and the balance tool run
   the same deterministic simulation. Every balance number lives in `src/rules/data.ts`.
-- **Online is peer to peer for now:** the host's browser runs the rules and sends snapshots (`src/client/net.ts`), the
-  public PeerJS broker only introduces the peers. The room server of the GDD replaces it later.
+- **Online goes through the room server** (`src/server/`, `npm run server`): it runs the rules and sends snapshots;
+  each browser sends its inputs and predicts its own mage (`src/client/net.ts`, `prediction.ts`). The client finds the
+  server through `VITE_ROOM_SERVER` (in Pages builds the repository variable `ROOM_SERVER_URL`, a `wss://` address);
+  without it, the page host on port 8787.
 - **Graphics are strict ASCII** (no block or Braille characters); UI text may be Russian.
 - **Deploy:** per merge. Every push to `main` runs `.github/workflows/pages.yml` (tests, build, GitHub Pages). There is
   no server yet; the workflow ignores `no-deploy`, so every merge redeploys.
@@ -82,7 +84,7 @@ npm run acceptance     # acceptance tests of the autonomous loop -> reports/acce
 npm run lint           # tsc --noEmit
 npm run build          # dist/ for GitHub Pages
 npm run balance -- 200 30 1   # night balance run: builds, matches per build, seed -> production/balance/
-npm run e2e            # online duel end to end: local PeerJS broker + two Chromium pages (once: npx playwright install chromium); CI runs it when a PR touches the online code
+npm run e2e            # online duel end to end: local room server + two Chromium pages (once: npx playwright install chromium); CI runs it when a PR touches the online code
 ```
 
 ## Memory

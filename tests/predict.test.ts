@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_QUEUE, cleanSeq, takeInput, type Queued } from '../src/rules/clean.ts';
-import { predict, unconfirmed } from '../src/client/net.ts';
+import { predict, unconfirmed } from '../src/client/prediction.ts';
 import { DT, ROUND } from '../src/rules/data.ts';
 import { NO_INPUT, createGame, step, type Input } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
@@ -18,7 +18,7 @@ describe('guest prediction', () => {
     const auth = fight();
     const x0 = auth.mages[1].x;
     const left = Array.from({ length: 20 }, (_, i) => ({ seq: i + 1, input: { ...still(), mx: -1 } }));
-    const p = predict(auth, left);
+    const p = predict(auth, left, 1);
     expect(p.mages[1].x).toBeLessThan(x0 - 3);
     expect(auth.mages[1].x).toBe(x0);
     expect(p.tick).toBe(auth.tick + 20);
@@ -28,13 +28,22 @@ describe('guest prediction', () => {
     const host = structuredClone(auth);
     const inputs = Array.from({ length: 30 }, (_, i) => ({ seq: i + 1, input: { ...still(), mx: i < 15 ? 1 : -1, jump: i === 3 } }));
     for (const u of inputs) step(host, [still(), u.input]);
-    const p = predict(auth, inputs);
+    const p = predict(auth, inputs, 1);
     expect(p.mages[1].x).toBeCloseTo(host.mages[1].x, 9);
     expect(p.mages[1].y).toBeCloseTo(host.mages[1].y, 9);
   });
+  it('in seat 0 the inputs move mage 0 and the opponent in seat 1 stands', () => {
+    const auth = fight();
+    const left = Array.from({ length: 20 }, (_, i) => ({ seq: i + 1, input: { ...still(), mx: -1 } }));
+    const host = structuredClone(auth);
+    for (const u of left) step(host, [u.input, still()]);
+    const p = predict(auth, left, 0);
+    expect(p.mages[0].x).toBeLessThan(auth.mages[0].x - 3);
+    expect(p).toEqual(host);
+  });
   it('with nothing unconfirmed it is a copy of the snapshot', () => {
     const auth = fight();
-    const p = predict(auth, []);
+    const p = predict(auth, [], 1);
     expect(p).toEqual(auth);
     expect(p).not.toBe(auth);
   });
@@ -64,7 +73,7 @@ describe('host input queue and acks', () => {
     expect(unconfirmed([q(3), q(4), q(5)], 4).map((u) => u.seq)).toEqual([5]);
     expect(unconfirmed([q(3), q(4)], 0).map((u) => u.seq)).toEqual([3, 4]);
   });
-  it('input numbers from the peer are positive safe integers or 0', () => {
+  it('input numbers from the other side are positive safe integers or 0', () => {
     for (const bad of [NaN, Infinity, -3, 0, 1.5, '7', null, undefined, Number.MAX_SAFE_INTEGER + 2]) expect(cleanSeq(bad)).toBe(0);
     expect(cleanSeq(42)).toBe(42);
   });
@@ -91,7 +100,7 @@ describe('host input queue and acks', () => {
       step(host, [still(), t.input]);
     }
     // The guest has sent the first k inputs; it predicts from the host state and what was not acked.
-    const p = predict(host, unconfirmed(sent.slice(0, k), ack));
+    const p = predict(host, unconfirmed(sent.slice(0, k), ack), 1);
     const guest = structuredClone(auth0);
     for (const u of sent.slice(0, k)) step(guest, [still(), u.input]);
     // Held-input repeats while the queue was empty put the host ahead by those steps; they hold the last input.

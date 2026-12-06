@@ -30,6 +30,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          VITE_ROOM_SERVER: ${{ vars.ROOM_SERVER_URL }} # wss:// address of the room server on the VPS
       - uses: actions/configure-pages@v5
         with:
           enablement: true

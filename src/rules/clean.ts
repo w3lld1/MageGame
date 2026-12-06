@@ -1,4 +1,4 @@
-// Checks of untrusted data from the other side (a peer now, a room client later) and the host's input queue.
+// Checks of untrusted data from the other side (a room client on the server, the server on the client) and the input queue.
 // Shared by the client and the room server, so it is pure like the rest of src/rules/.
 import { ARENA } from './data.ts';
 import type { Input } from './sim.ts';
@@ -6,12 +6,12 @@ import { validateBuild, type Build } from './spell.ts';
 
 const num = (v: unknown, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
 
-/** The input number from a peer message: a positive safe integer, or 0 for anything else. */
+/** The input number from an untrusted message: a positive safe integer, or 0 for anything else. */
 export function cleanSeq(raw: unknown): number {
   return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
 }
 
-/** The peer is not trusted: an input is rebuilt field by field, out-of-range numbers are clamped. */
+/** The other side is not trusted: an input is rebuilt field by field, out-of-range numbers are clamped. */
 export function cleanInput(raw: unknown): Input {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const cast = Array.isArray(r.cast) ? r.cast : [];
@@ -25,7 +25,7 @@ export function cleanInput(raw: unknown): Input {
   };
 }
 
-/** A build sent by the peer, or null when it breaks the rules (over budget, unknown parts). */
+/** A build from the other side, or null when it breaks the rules (over budget, unknown parts). */
 export function cleanBuild(raw: unknown): Build | null {
   if (validateBuild(raw).length) return null;
   const b = raw as Build;
@@ -37,7 +37,7 @@ export interface Queued {
   input: Input;
 }
 
-/** Host: past this many waiting guest inputs the oldest are merged. Late inputs are queued, not dropped, so without
+/** Server: past this many waiting client inputs the oldest are merged. Late inputs are queued, not dropped, so without
  * a small cap every network hiccup would add a step of delay for good. */
 export const MAX_QUEUE = 2;
 
@@ -53,7 +53,7 @@ export function trimQueue(queue: Queued[]): void {
   }
 }
 
-/** Host: the guest input for one rules step, one queued input per step so the host steps what the guest predicted.
+/** Server: a client input for one rules step, one queued input per step so the server steps what the client predicted.
  * `seq` is what the snapshot acknowledges; null when the queue was empty and the last input is held again (presses
  * only fire on a change, so holding repeats nothing). Changes `queue`. */
 export function takeInput(queue: Queued[], last: Input): { input: Input; seq: number | null } {

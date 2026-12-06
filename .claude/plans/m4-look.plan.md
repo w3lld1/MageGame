@@ -235,7 +235,7 @@ npm ci
 npm run build
 npm test
 npm run lint
-npm run acceptance   # reports/acceptance.xml: m1-room, m2-server, m4-look (m3-client once it is on main)
+npm run acceptance   # reports/acceptance.xml: m1-room, m2-server, m3-client, m4-look
 ```
 
 ## Risks

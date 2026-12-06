@@ -1,4 +1,4 @@
-// Smooth drawing between rules states: the rules step at 60 Hz (the guest gets 30 snapshots a second), the screen
+// Smooth drawing between rules states: the rules step at 60 Hz (online clients get 30 snapshots a second), the screen
 // refreshes at 60 to 240 Hz. Drawing a blend of the last two states removes the stutter at the cost of one step of delay.
 import type { State } from '../rules/sim.ts';
 
