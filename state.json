@@ -10,9 +10,12 @@
     "kind": "prd",
     "branch": "slice/m2-1",
     "base": "49ba680e4094784c20c8e25bea0c33742c16b2b43786c01e89bb6709288e6bab",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "522549cc4a636ce353316763c1b3507be4429f4166a14ba83729097f926fc9eb"
+    "head": "522549cc4a636ce353316763c1b3507be4429f4166a14ba83729097f926fc9eb",
+    "report": {
+      "reasons": []
+    }
   },
   "milestones": {
     "m2-server": "proposed"
