@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m3",
   "head": "37aa8df1dc703efd7b59469598c60d89fc14d7c908cedc1919d2857b225f1536",
-  "next": 5,
+  "next": 6,
   "builds": 1,
-  "active": null,
+  "active": {
+    "n": 5,
+    "id": "m3-ws-session",
+    "kind": "build",
+    "branch": "slice/m3-5",
+    "base": "37aa8df1dc703efd7b59469598c60d89fc14d7c908cedc1919d2857b225f1536",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m3-client": "proposed"
   },
