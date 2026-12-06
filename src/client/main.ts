@@ -11,7 +11,7 @@ import { blend, positions } from './interp.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
 import { ARENAS } from '../rules/arena.ts';
-import { PROTOCOL, hostRoom, isSnapshot, joinRoom, newRoomCode, type Link } from './net.ts';
+import { PROTOCOL, hostRoom, isSnapshot, joinPeerRoom, newRoomCode, type Link } from './net.ts';
 import { cleanBuild, cleanInput, cleanSeq, takeInput, type Queued } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
 import { PALETTES, Scene } from './scene.ts';
@@ -353,7 +353,7 @@ function joinFromUrl(code: string): void {
   overlay.classList.remove('hidden');
   overlay.innerHTML = `<div class="panel menu"><h2>Подключаюсь к комнате ${esc(code)}…</h2>
     <p>Твой билд: <b>${esc(pickBuild(prefs.p1).name)}</b>. Сменить его можно в меню после боя.</p></div>`;
-  joinRoom(code)
+  joinPeerRoom(code)
     .then((link) => attach(link, 'guest', pickBuild(prefs.p1)))
     .catch((e: unknown) => showMessage('Не удалось подключиться', String(e)));
 }

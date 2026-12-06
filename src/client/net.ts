@@ -6,7 +6,9 @@ import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import type { GameEvent, Input, State } from '../rules/sim.ts';
 import { ARENAS } from '../rules/arena.ts';
 import type { Build } from '../rules/spell.ts';
-import { roomCode } from '../rules/clean.ts';
+import { cleanSeq, roomCode } from '../rules/clean.ts';
+import { PROTOCOL as SERVER_PROTOCOL, type ClientMessage, type Refusal } from '../server/protocol.ts';
+import type { Seat } from '../server/room.ts';
 
 /** Raised whenever the messages change, so peers on different builds refuse each other with a clear message. */
 export const PROTOCOL = 3;
@@ -107,7 +109,7 @@ export function hostRoom(code: string, onReady: () => void): Room {
 }
 
 /** Joins a room by its code. */
-export function joinRoom(code: string): Promise<Link> {
+export function joinPeerRoom(code: string): Promise<Link> {
   return new Promise((resolve, reject) => {
     const peer = new Peer(brokerOptions());
     let done = false;
@@ -131,4 +133,130 @@ export function joinRoom(code: string): Promise<Link> {
       conn.on('error', fail);
     });
   });
+}
+
+// Room server session (milestone m3-client): the server runs the rules, every client sends its input and draws snapshots.
+
+/** Port of the room server by default, as DEFAULT_PORT of the server. */
+export const DEFAULT_SERVER_PORT = 8787;
+
+/** The room server address: VITE_ROOM_SERVER as is when it is a ws:// or wss:// URL, else the page host on 8787. */
+export function serverUrl(configured: string | undefined, page: { protocol: string; hostname: string }): string {
+  if (configured && /^wss?:\/\//.test(configured)) return configured;
+  return `${page.protocol === 'https:' ? 'wss' : 'ws'}://${page.hostname}:${DEFAULT_SERVER_PORT}`;
+}
+
+/** A refusal of the server, or `unreachable` when no answer came; `message` is plain Russian for the player. */
+export class RoomRefused extends Error {
+  readonly error: Refusal | 'unreachable';
+  constructor(error: Refusal | 'unreachable', message: string) {
+    super(message);
+    this.name = 'RoomRefused';
+    this.error = error;
+  }
+}
+
+export interface Snapshot { state: State; events: GameEvent[]; ack: number }
+export interface Left { seat: Seat; status: 'waiting' | 'fight' | 'over' }
+
+export interface Session {
+  readonly code: string;
+  /** Changes to 0 when the opponent of seat 1 leaves in the first intro (`left`). */
+  readonly seat: Seat;
+  send(seq: number, input: Input): void;
+  /** Only snapshots of the shape `isSnapshot` accepts; anything else from the server is dropped. */
+  onSnap(cb: (snap: Snapshot) => void): void;
+  onLeft(cb: (left: Left) => void): void;
+  /** Called once, when the connection drops or the room expires. A deliberate `close()` does not call it. */
+  onClose(cb: (reason: string) => void): void;
+  close(): void;
+}
+
+export interface ConnectOptions { timeoutMs?: number }
+
+const UNREACHABLE = 'Сервер комнат недоступен';
+const isSeat = (v: unknown): v is Seat => v === 0 || v === 1;
+const STATUSES: readonly unknown[] = ['waiting', 'fight', 'over'] satisfies Left['status'][];
+
+/** Connects, sends `hello` and resolves once the server gives a seat; rejects with RoomRefused otherwise. */
+function open(url: string, hello: ClientMessage, options: ConnectOptions): Promise<Session> {
+  return new Promise((resolve, reject) => {
+    let ws: WebSocket;
+    try { ws = new WebSocket(url); } catch { reject(new RoomRefused('unreachable', UNREACHABLE)); return; }
+    let seated = false;
+    let closed = false;
+    let seat: Seat = 0;
+    let snapCb: ((snap: Snapshot) => void) | null = null;
+    let leftCb: ((left: Left) => void) | null = null;
+    let closeCb: ((reason: string) => void) | null = null;
+    const fail = (e: RoomRefused): void => {
+      if (seated || closed) return;
+      closed = true;
+      clearTimeout(timer);
+      ws.close();
+      reject(e);
+    };
+    const drop = (reason: string): void => {
+      if (closed) return;
+      closed = true;
+      ws.close();
+      closeCb?.(reason);
+    };
+    const timer = setTimeout(() => fail(new RoomRefused('unreachable', UNREACHABLE)), options.timeoutMs ?? 10_000);
+    ws.addEventListener('open', () => ws.send(JSON.stringify(hello)));
+    // A browser fires `close` after every `error`; both are handled so neither order leaves the promise pending.
+    ws.addEventListener('error', () => fail(new RoomRefused('unreachable', UNREACHABLE)));
+    ws.addEventListener('close', (e) => {
+      if (!seated) fail(new RoomRefused('unreachable', UNREACHABLE));
+      else drop(e.reason || 'Сервер закрыл соединение');
+    });
+    ws.addEventListener('message', (e) => {
+      let m: Record<string, unknown>;
+      try {
+        const raw: unknown = JSON.parse(String(e.data));
+        if (typeof raw !== 'object' || raw === null) return;
+        m = raw as Record<string, unknown>;
+      } catch { return; }
+      if (closed) return;
+      const text = typeof m.message === 'string' && m.message ? m.message : 'Сервер отказал';
+      if (!seated) {
+        if (m.t === 'refused') fail(new RoomRefused((typeof m.error === 'string' ? m.error : 'bad-version') as Refusal, text));
+        if (m.t !== 'seat' || typeof m.code !== 'string' || !isSeat(m.seat)) return;
+        seated = true;
+        clearTimeout(timer);
+        seat = m.seat;
+        resolve({
+          code: m.code,
+          get seat() { return seat; },
+          send: (seq, input) => {
+            const msg = JSON.stringify({ t: 'in', v: SERVER_PROTOCOL, seq, input } satisfies ClientMessage);
+            if (closed || ws.readyState !== WebSocket.OPEN) return;
+            if (!SEND_DELAY) { ws.send(msg); return; }
+            // Test builds only: a fixed delay stands in for a slow network.
+            setTimeout(() => { if (!closed && ws.readyState === WebSocket.OPEN) ws.send(msg); }, SEND_DELAY);
+          },
+          onSnap: (cb) => { snapCb = cb; },
+          onLeft: (cb) => { leftCb = cb; },
+          onClose: (cb) => { closeCb = cb; },
+          close: () => { if (closed) return; closed = true; ws.close(); },
+        });
+        return;
+      }
+      if (isSnapshot(m)) snapCb?.({ state: m.state, events: m.events, ack: cleanSeq(m.ack) });
+      else if (m.t === 'left' && isSeat(m.seat) && STATUSES.includes(m.status)) {
+        seat = m.seat;
+        leftCb?.({ seat, status: m.status as Left['status'] });
+      } else if (m.t === 'refused') drop(text); // `expired`: the server closes the room
+    });
+  });
+}
+
+/** Creates a room: resolves with seat 0 and the room code. */
+export function createRoom(url: string, build: Build, arena: number, options: ConnectOptions = {}): Promise<Session> {
+  return open(url, { t: 'create', v: SERVER_PROTOCOL, build, arena }, options);
+}
+
+/** Joins a room by its code: resolves with seat 1. */
+export function joinRoom(url: string, code: string, build: Build, options: ConnectOptions = {}): Promise<Session> {
+  return open(url, { t: 'join', v: SERVER_PROTOCOL, code, build }, options);
 }
