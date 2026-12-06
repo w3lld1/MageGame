@@ -1,7 +1,7 @@
 // Entry point: the menu, the build screen and the battle loop (fixed 60 Hz rules step, render every frame).
 import { createBot, type Bot } from '../bot/bot.ts';
 import { DT } from '../rules/data.ts';
-import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
+import { NO_INPUT, createGame, step, type Input, type State } from '../rules/sim.ts';
 import { PRESETS, decodeBuild, type Build } from '../rules/spell.ts';
 import { Sound, hitStopFor } from './audio.ts';
 import { addEvents, matchReport, newStats, statRows, type MatchStats } from './stats.ts';
@@ -11,32 +11,22 @@ import { blend, positions } from './interp.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
 import { ARENAS } from '../rules/arena.ts';
-import { PROTOCOL, hostRoom, isSnapshot, joinPeerRoom, newRoomCode, type Link } from './net.ts';
-import { cleanBuild, cleanInput, cleanSeq, takeInput, type Queued } from '../rules/clean.ts';
+import { RoomRefused, createRoom, joinRoom, serverUrl, type Session } from './net.ts';
+import { cleanBuild } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
 import { PALETTES, Scene } from './scene.ts';
 import { TITLE } from './sprites.ts';
 
 type Mode = 'bot' | 'hotseat' | 'demo' | 'online';
 
+/** Online: the room server runs the rules; this player sends inputs and predicts the own mage (`pred.seat`). */
 interface Net {
-  role: 'host' | 'guest';
-  link: Link;
-  /** Host: guest inputs waiting for a step, the last one stepped, when one last arrived, and its number (`ack`). */
-  queue: Queued[];
-  remote: Input;
-  remoteAt: number;
-  ack: number;
-  pending: GameEvent[];
-  /** Guest: the prediction of the own mage. */
+  session: Session;
   pred: Prediction;
 }
 
-/** A fresh online state; also what a rematch resets to (the link and role stay). */
-const newNet = (role: Net['role'], link: Link): Net => ({ role, link, queue: [], remote: idle(), remoteAt: 0, ack: 0, pending: [], pred: newPrediction() });
-
-/** After this long without the guest's input the host treats the guest as idle (no stuck running or casting). */
-const REMOTE_STALE_MS = 200;
+/** The room server: VITE_ROOM_SERVER, or the page host on the default port. */
+const SERVER = serverUrl(import.meta.env.VITE_ROOM_SERVER as string | undefined, location);
 
 const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 
@@ -69,7 +59,7 @@ interface Battle {
   scene: Scene;
   paused: boolean;
   net: Net | null;
-  /** The state one rules step (guest: one snapshot) before `state`, for smooth drawing. */
+  /** The state one rules step (online: one snapshot) before `state`, for smooth drawing. */
   prev: State | null;
   snapAt: number;
   /** What the last frame drew. */
@@ -104,9 +94,9 @@ const savePrefs = (): void => {
 const chooseArena = (): number => (prefs.arena >= 0 && prefs.arena < ARENAS.length ? prefs.arena : Math.floor(Math.random() * ARENAS.length));
 
 function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null, arena = chooseArena()): void {
-  if (battle?.net && battle.net !== net) battle.net.link.close();
-  // Keep the guest's input numbers growing across a rematch: the host drops numbers it has already seen.
-  if (net) Object.assign(net, { ...newNet(net.role, net.link), pred: { ...newPrediction(), seq: net.pred.seq } });
+  if (battle?.net && battle.net !== net) battle.net.session.close();
+  // Keep the input numbers growing across fights of one session: the server drops numbers it has already seen.
+  if (net) net.pred = { ...newPrediction(net.session.seat), seq: net.pred.seq };
   const fx = new Fx();
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
@@ -116,7 +106,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
     bots: mode === 'demo' ? [createBot(0, { skill: 0.7, seed: seedCounter++ }), createBot(1, { skill: 0.7, seed: seedCounter++ })]
       : mode === 'bot' ? [null, createBot(1, { skill, seed: seedCounter++ })] : [null, null],
     labels: mode === 'bot' ? ['Ты', `Бот (${DIFFICULTY[prefs.difficulty].name})`] : mode === 'hotseat' ? ['Игрок 1', 'Игрок 2']
-      : mode === 'online' ? (net?.role === 'host' ? ['Ты', 'Гость'] : ['Хозяин', 'Ты']) : ['Бот', 'Бот'],
+      : mode === 'online' ? (net?.session.seat === 0 ? ['Ты', 'Соперник'] : ['Соперник', 'Ты']) : ['Бот', 'Бот'],
     fx,
     scene: new Scene(grid, fx),
     paused: false,
@@ -241,7 +231,6 @@ function showHelp(): void {
 
 function inputs(b: Battle): [Input, Input] {
   const s = b.state;
-  if (b.net) return [keys.player1(cell.cellW, cell.cellH), remoteInput(b.net)];
   const p1 = b.bots[0] ? b.bots[0].think(s) : keys.player1(cell.cellW, cell.cellH);
   const p2 = b.bots[1] ? b.bots[1].think(s) : keys.player2(s);
   return [p1, p2];
@@ -251,70 +240,39 @@ function roomUrl(code: string): string {
   return `${location.origin}${location.pathname}?room=${code}`;
 }
 
-/** The guest's input for one host step: the next queued input, or the last one held while none waits. */
-function remoteInput(net: Net): Input {
-  if (!net.queue.length && performance.now() - net.remoteAt > REMOTE_STALE_MS) {
-    net.remote = { ...idle(), aimX: net.remote.aimX, aimY: net.remote.aimY };
-    return net.remote;
-  }
-  const { input, seq } = takeInput(net.queue, net.remote);
-  net.remote = input;
-  if (seq !== null) net.ack = seq;
-  return input;
+/** Draws a room session: the first snapshot of a fight starts it, later ones replace the state. Server data is untrusted. */
+function follow(session: Session): void {
+  const net: Net = { session, pred: newPrediction(session.seat) };
+  let lastTick = -1;
+  session.onSnap(({ state, events, ack }) => {
+    // A snapshot with an earlier tick is a new fight in the same room.
+    if (battle?.net !== net || state.tick < lastTick) {
+      const first = battle?.net !== net;
+      const builds = state.mages.map((m) => cleanBuild(m.build) ?? PRESETS[0]) as [Build, Build];
+      startBattle('online', builds, net, state.arena);
+      if (first) showTips('online');
+    }
+    lastTick = state.tick;
+    const b = battle;
+    if (!b) return;
+    // Blend on from what is on screen now, so an early snapshot does not make the mages jump back.
+    b.prev = b.shown ?? b.state;
+    b.state = state;
+    b.snapAt = performance.now();
+    snapshot(net.pred, state, ack, b.shown?.mages[net.pred.seat]);
+    b.fx.consume(events, state);
+    addEvents(b.stats, events);
+    sound.play(events);
+  });
+  session.onClose((reason) => showMessage('Связь с сервером потеряна', reason));
 }
 
-/** Wires a link into a battle: the host steps the rules, the guest mirrors snapshots. Peer messages are untrusted. */
-function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
-  const net = newNet(role, link);
-  let lastQueued = 0;
-  let started = false;
-  link.onMessage((raw) => {
-    const m = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-    if (role === 'host' && m.t === 'hello' && !started && m.v !== PROTOCOL) {
-      showMessage('Версии игры не совпадают', 'Пусть соперник обновит страницу с игрой и откроет ссылку снова.');
-    } else if (role === 'host' && m.t === 'hello' && !started) {
-      const theirs = cleanBuild(m.build);
-      if (!theirs) { showMessage('Билд соперника не подходит', 'Он нарушает правила конструктора.'); return; }
-      started = true;
-      const builds: [Build, Build] = [myBuild, theirs];
-      const arena = chooseArena();
-      link.send({ t: 'start', builds, v: PROTOCOL, arena });
-      startBattle('online', builds, net, arena);
-      showTips('online');
-    } else if (role === 'host' && m.t === 'in' && started) {
-      const seq = cleanSeq(m.seq);
-      // The channel is ordered; a repeated or older number is a misbehaving peer and is dropped.
-      if (seq <= lastQueued) return;
-      lastQueued = seq;
-      net.queue.push({ seq, input: cleanInput(m.input) });
-      net.remoteAt = performance.now();
-    } else if (role === 'guest' && m.t === 'start' && m.v !== PROTOCOL) {
-      showMessage('Версии игры не совпадают', 'Обнови страницу с игрой и открой ссылку снова.');
-    } else if (role === 'guest' && m.t === 'start') {
-      const builds = Array.isArray(m.builds) && m.builds.length === 2 ? m.builds.map(cleanBuild) : [];
-      if (builds.length !== 2 || !builds[0] || !builds[1]) { showMessage('Хозяин прислал неверные билды', 'Обнови страницу и попробуй ещё раз.'); return; }
-      const first = !started;
-      started = true;
-      startBattle('online', [builds[0], builds[1]], net, Number.isInteger(m.arena) ? (m.arena as number) : 0);
-      if (first) showTips('online');
-    } else if (role === 'guest' && started && battle?.net === net && isSnapshot(m)) {
-      // Blend on from what is on screen now, so an early snapshot does not make the mages jump back.
-      battle.prev = battle.shown ?? battle.state;
-      battle.state = m.state;
-      battle.snapAt = performance.now();
-      snapshot(net.pred, m.state, cleanSeq(m.ack), battle.shown?.mages[1]);
-      battle.fx.consume(m.events, m.state);
-      addEvents(battle.stats, m.events);
-      sound.play(m.events);
-    }
-  });
-  link.onClose(() => showMessage('Соединение потеряно', started ? 'Соперник отключился или сеть пропала.' : 'Соперник ушёл до начала боя.'));
-  if (role === 'guest') link.send({ t: 'hello', build: myBuild, v: PROTOCOL });
-}
+/** The title of a failed create or join: the server did not answer, or it refused. */
+const refusalTitle = (e: unknown, refused: string): string => (e instanceof RoomRefused && e.error === 'unreachable' ? 'Сервер комнат недоступен' : refused);
 
 function showMessage(title: string, text: string): void {
   hideTips();
-  if (battle?.net) battle.net.link.close();
+  if (battle?.net) battle.net.session.close();
   battle = null;
   overlay.classList.remove('hidden');
   canvas.classList.add('dim');
@@ -323,39 +281,41 @@ function showMessage(title: string, text: string): void {
 }
 
 function showOnline(): void {
-  const code = newRoomCode();
-  const url = roomUrl(code);
   overlay.innerHTML = `
     <div class="panel menu">
       <h2>Онлайн по ссылке</h2>
       <p>Отправь ссылку другу. Бой начнётся, когда он её откроет. Твой билд: <b>${esc(pickBuild(prefs.p1).name)}</b>.</p>
-      <div class="row"><code id="url">${esc(url)}</code></div>
+      <div class="row"><code id="url"></code></div>
       <div class="row"><button id="copy">Скопировать ссылку</button><span id="status" class="hint">Открываю комнату…</span></div>
-      <p class="hint">Связь идёт напрямую между браузерами. В некоторых сетях (корпоративных, мобильных) она может не установиться.</p>
       <button id="back">Назад</button>
     </div>`;
   const status = overlay.querySelector('#status') as HTMLElement;
+  let cancelled = false;
+  let session: Session | null = null;
   overlay.querySelector('#copy')?.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(url); status.textContent = 'Ссылка скопирована. Жду соперника…'; }
+    if (!session) return;
+    try { await navigator.clipboard.writeText(roomUrl(session.code)); status.textContent = 'Ссылка скопирована. Жду соперника…'; }
     catch { status.textContent = 'Скопируй ссылку вручную.'; }
   });
-  let cancelled = false;
-  const room = hostRoom(code, () => { if (!cancelled) status.textContent = 'Комната открыта. Жду соперника…'; });
-  let open: Link | null = null;
-  // Back also drops a guest who connected but has not sent its build yet, so a late hello cannot pull us into a fight.
-  overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; room.cancel(); if (battle?.net?.link !== open) open?.close(); showMenu(); });
-  room.link
-    .then((link) => { if (cancelled) link.close(); else { open = link; attach(link, 'host', pickBuild(prefs.p1)); } })
-    .catch((e: unknown) => { if (!cancelled) showMessage('Комната не открылась', String(e)); });
+  overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; session?.close(); showMenu(); });
+  createRoom(SERVER, pickBuild(prefs.p1), chooseArena())
+    .then((s) => {
+      if (cancelled) { s.close(); return; }
+      session = s;
+      (overlay.querySelector('#url') as HTMLElement).textContent = roomUrl(s.code);
+      status.textContent = 'Комната открыта. Жду соперника…';
+      follow(s);
+    })
+    .catch((e: unknown) => { if (!cancelled) showMessage(refusalTitle(e, 'Комната не открылась'), e instanceof Error ? e.message : String(e)); });
 }
 
 function joinFromUrl(code: string): void {
   overlay.classList.remove('hidden');
   overlay.innerHTML = `<div class="panel menu"><h2>Подключаюсь к комнате ${esc(code)}…</h2>
     <p>Твой билд: <b>${esc(pickBuild(prefs.p1).name)}</b>. Сменить его можно в меню после боя.</p></div>`;
-  joinPeerRoom(code)
-    .then((link) => attach(link, 'guest', pickBuild(prefs.p1)))
-    .catch((e: unknown) => showMessage('Не удалось подключиться', String(e)));
+  joinRoom(SERVER, code, pickBuild(prefs.p1))
+    .then(follow)
+    .catch((e: unknown) => showMessage(refusalTitle(e, 'Не удалось войти в комнату'), e instanceof Error ? e.message : String(e)));
 }
 
 function showAfterMatch(b: Battle): void {
@@ -371,7 +331,7 @@ function showAfterMatch(b: Battle): void {
       <button id="report">Скопировать отчёт о матче</button> <span id="reported" class="msg"></span>
     </div>`;
   overlay.querySelector('#again')?.addEventListener('click', () => rematch(b));
-  if (b.net?.role === 'guest') overlay.querySelector('#again')?.replaceWith(Object.assign(document.createElement('p'), { textContent: 'Реванш запускает хозяин комнаты.' }));
+  if (b.net) overlay.querySelector('#again')?.replaceWith(Object.assign(document.createElement('p'), { textContent: 'Для нового боя создай новую комнату.' }));
   overlay.querySelector('#change')?.addEventListener('click', showMenu);
   overlay.querySelector('#report')?.addEventListener('click', async () => {
     const out = overlay.querySelector('#reported');
@@ -400,16 +360,14 @@ function statsTable(b: Battle): string {
 }
 
 function rematch(b: Battle): void {
-  if (b.net?.role === 'guest') return;
-  const arena = chooseArena();
-  if (b.net) b.net.link.send({ t: 'start', builds: b.builds, v: PROTOCOL, arena });
-  startBattle(b.mode, b.builds, b.net, arena);
+  if (b.net) return; // the server room plays one match
+  startBattle(b.mode, b.builds);
 }
 
 function showError(e: unknown): void {
   hideTips();
   console.error('Glyph: the game loop stopped', e);
-  battle?.net?.link.close();
+  battle?.net?.session.close();
   battle = null;
   overlay.classList.remove('hidden');
   overlay.innerHTML = `<div class="panel menu"><h2>Что-то сломалось</h2><p>${esc(String(e))}</p>
@@ -439,7 +397,7 @@ function tick(now: number): void {
   }
   if (b) {
     if (b.mode !== 'demo') {
-      if (keys.take('Escape')) { if (b.net) { b.net.link.close(); battle = null; } history.replaceState(null, '', location.pathname); showMenu(); return; }
+      if (keys.take('Escape')) { if (b.net) { b.net.session.close(); battle = null; } history.replaceState(null, '', location.pathname); showMenu(); return; }
       if (keys.take('KeyP') && !b.net) b.paused = !b.paused;
       if (b.state.phase === 'over') {
         if (keys.take('KeyR')) { rematch(b); return; }
@@ -447,13 +405,12 @@ function tick(now: number): void {
         if (overlay.classList.contains('hidden') && b.state.phaseT > 0.8) showAfterMatch(b);
       }
     } else if (b.state.phase === 'over' && b.state.phaseT > 3) startDemo();
-    if (b.net?.role === 'guest') {
+    if (b.net) {
       acc += dt;
       while (acc >= DT) {
         acc -= DT;
         const input = keys.player1(cell.cellW, cell.cellH);
-        const seq = localInput(b.net.pred, input, idle());
-        b.net.link.send({ t: 'in', input, seq });
+        b.net.session.send(localInput(b.net.pred, input, idle()), input);
       }
     } else if (b.hitStop > 0 && !b.paused) {
       b.hitStop -= dt;
@@ -466,23 +423,19 @@ function tick(now: number): void {
         b.fx.consume(ev, b.state);
         addEvents(b.stats, ev);
         if (b.mode !== 'demo') sound.play(ev);
-        // Hit-stop: the world holds still for a moment on a heavy hit or a kill. Local games only: online the host
-        // must keep its steady pace, and the demo has no one to feel it.
-        if (!b.net && b.mode !== 'demo') b.hitStop = hitStopFor(ev);
-        if (b.net) {
-          b.net.pending.push(...ev);
-          // Snapshots at 30 per second (GDD Network).
-          if (b.state.tick % 2 === 0) { b.net.link.send({ t: 'snap', state: b.state, events: b.net.pending, ack: b.net.ack }); b.net.pending = []; }
-        }
+        // Hit-stop: the world holds still for a moment on a heavy hit or a kill. Local games only (online the server
+        // keeps its steady pace), and the demo has no one to feel it.
+        if (b.mode !== 'demo') b.hitStop = hitStopFor(ev);
       }
     }
-    // Guest: snapshots come every 2 steps; host and local: blend inside the current step.
-    const t = b.paused ? 1 : b.net?.role === 'guest' ? (performance.now() - b.snapAt) / (2 * DT * 1000) : acc / DT;
+    // Online: snapshots come every 2 steps; local: blend inside the current step.
+    const t = b.paused ? 1 : b.net ? (performance.now() - b.snapAt) / (2 * DT * 1000) : acc / DT;
     const blended = blend(b.prev, b.state, t);
-    // The guest's own mage comes from its prediction; the host's mage and the spells from the snapshots.
-    if (b.net?.role === 'guest') fade(b.net.pred, dt);
-    const own = b.net?.role === 'guest' ? ownMage(b.net.pred, blended.mages[1], acc / DT) : undefined;
-    const shown = own && blended.mages[1] ? { ...blended, mages: [blended.mages[0], own] } : blended;
+    // Online the own mage comes from the prediction; the opponent and the spells from the snapshots.
+    const seat = b.net?.pred.seat ?? 1;
+    if (b.net) fade(b.net.pred, dt);
+    const own = b.net ? ownMage(b.net.pred, blended.mages[seat], acc / DT) : undefined;
+    const shown = own && blended.mages[seat] ? { ...blended, mages: blended.mages.map((m, i) => (i === seat ? own : m)) } : blended;
     b.shown = shown;
     if (!b.paused) {
       // Trails and sparks follow the drawn mages, not the rules state one step ahead of them.
@@ -490,13 +443,13 @@ function tick(now: number): void {
       b.fx.update(dt);
     }
     const pals: [typeof PALETTES[0], typeof PALETTES[1]] = [PALETTES[0], PALETTES[1]];
-    const aim = b.net ? [b.net.role === 'host', b.net.role === 'guest'] : [b.mode !== 'demo', false];
+    const aim = b.net ? [seat === 0, seat === 1] : [b.mode !== 'demo', false];
     battle?.scene.draw(shown, b.paused ? 0 : dt, b.labels, pals, aim, b.paused);
   }
 }
 
-// The online end-to-end test reads the battle state through this hook; only its build (local broker) has it.
-if (import.meta.env.VITE_PEER_HOST) Object.assign(window, { __glyph: () => battle && { mode: battle.mode, state: battle.state, predicted: battle.net?.pred.state ?? null } });
+// The online end-to-end test reads the battle state through this hook; only its build (VITE_E2E) has it.
+if (import.meta.env.VITE_E2E) Object.assign(window, { __glyph: () => battle && { mode: battle.mode, seat: battle.net?.pred.seat ?? null, state: battle.state, predicted: battle.net?.pred.state ?? null } });
 
 const params = new URLSearchParams(location.search);
 const room = params.get('room');

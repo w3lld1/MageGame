@@ -1,24 +1,41 @@
-// End-to-end check of the online duel: a local PeerJS broker, a build that points at it, two browser pages.
+// End-to-end check of the online duel: a local room server, a build that points at it, two browser pages.
 // Run: npm run e2e (Playwright is a dev dependency; the first time run `npx playwright install chromium`). CI runs it
 // when a PR touches the online code (.github/workflows/ci.yml).
 const { execSync, spawn } = require('node:child_process');
-const { PeerServer } = require('peer');
 const { chromium } = require('playwright');
 
+const SERVER_PORT = '8790';
+
 (async () => {
-  const broker = PeerServer({ port: 9000, host: '127.0.0.1', path: '/' });
-  execSync('npx vite build --outDir .e2e-dist --emptyOutDir', { env: { ...process.env, VITE_PEER_HOST: '127.0.0.1:9000', VITE_NET_DELAY: '60' }, stdio: 'ignore' });
-  // Its own process group, so the whole group (npx and the vite child) can be stopped on every way out.
-  const preview = spawn('npx', ['vite', 'preview', '--outDir', '.e2e-dist', '--port', '4174', '--strictPort'], { stdio: 'ignore', detached: true });
-  preview.on('error', (e) => console.error('cannot start the preview server', e));
-  const stopPreview = () => {
-    try { process.kill(-preview.pid); } catch (e) { if (e.code !== 'ESRCH') console.error('cannot stop the preview server', e); }
+  execSync('npx vite build --outDir .e2e-dist --emptyOutDir', {
+    env: { ...process.env, VITE_ROOM_SERVER: `ws://127.0.0.1:${SERVER_PORT}`, VITE_NET_DELAY: '60', VITE_E2E: '1' }, stdio: 'ignore',
+  });
+  // Each in its own process group, so the whole group (npm or npx and the node child) can be stopped on every way out.
+  const start = (name, cmd, args, env) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'inherit'], detached: true, env: { ...process.env, ...env } });
+    child.on('error', (e) => console.error(`cannot start the ${name}`, e));
+    const stop = () => {
+      try { process.kill(-child.pid); } catch (e) { if (e.code !== 'ESRCH') console.error(`cannot stop the ${name}`, e); }
+    };
+    process.on('exit', stop);
+    return { child, stop };
   };
-  process.on('exit', stopPreview);
+  const server = start('room server', 'npm', ['run', 'server'], { PORT: SERVER_PORT });
+  const preview = start('preview server', 'npx', ['vite', 'preview', '--outDir', '.e2e-dist', '--port', '4174', '--strictPort']);
+  preview.child.stdout.resume();
   process.on('SIGINT', () => process.exit(130));
   let browser = null;
   let failed = '';
   try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('room server did not start')), 10000);
+      let out = '';
+      server.child.stdout.on('data', (d) => {
+        out += d;
+        if (out.includes(`glyph server: listening on ${SERVER_PORT}`)) { clearTimeout(timer); server.child.stdout.resume(); resolve(); }
+      });
+      server.child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`room server exited with ${code}`)); });
+    });
     // Wait until the preview server answers instead of a fixed sleep.
     for (let i = 0; ; i++) {
       try { if ((await fetch('http://localhost:4174/')).ok) break; } catch { /* not up yet */ }
@@ -43,9 +60,14 @@ const { chromium } = require('playwright');
     // Both sides are in the fight once the overlay is gone.
     await host.waitForSelector('#overlay.hidden', { state: 'attached', timeout: 15000 });
     await guest.waitForSelector('#overlay.hidden', { state: 'attached', timeout: 15000 });
-    // The guest's key press must move the guest's mage on the host, and the host's snapshots must show it to the guest.
-    const guestX = (page) => page.evaluate(() => window.__glyph()?.state.mages[1].x);
+    // The creator plays seat 0, the friend seat 1, each sees itself as «Ты».
+    const seats = [await host.evaluate(() => window.__glyph().seat), await guest.evaluate(() => window.__glyph().seat)];
+    if (seats[0] !== 0 || seats[1] !== 1) throw new Error(`wrong seats: ${seats}`);
+    // The guest's key press must move the guest's mage on the host, through the server's snapshots.
+    const mageX = (page, i) => page.evaluate((n) => window.__glyph()?.state.mages[n].x, i);
+    const guestX = (page) => mageX(page, 1);
     await host.waitForFunction(() => window.__glyph()?.state.phase === 'fight', null, { timeout: 10000 });
+    await guest.waitForFunction(() => window.__glyph()?.state.phase === 'fight', null, { timeout: 10000 });
     const before = await guestX(host);
     const arenas = [await host.evaluate(() => window.__glyph().state.arena), await guest.evaluate(() => window.__glyph().state.arena)];
     if (arenas[0] !== arenas[1]) throw new Error(`host and guest play different arenas: ${arenas}`);
@@ -66,6 +88,15 @@ const { chromium } = require('playwright');
     // The guest's prediction of its own mage agrees with the host once the keys are released.
     const predicted = await guest.evaluate(() => window.__glyph()?.predicted?.mages[1].x);
     if (typeof predicted !== 'number' || Math.abs(predicted - onHost) > 10) throw new Error(`guest prediction is off: host ${onHost}, predicted ${predicted}`);
+    // And the other way: the creator's key press moves mage 0 on the friend's screen.
+    const hostBefore = await mageX(guest, 0);
+    await host.mouse.move(100, 300);
+    await host.keyboard.down('KeyA');
+    await host.waitForTimeout(600);
+    await host.keyboard.up('KeyA');
+    await host.waitForTimeout(600);
+    const hostAfter = await mageX(guest, 0);
+    if (!(hostAfter < hostBefore - 5)) throw new Error(`creator mage did not move on the friend's screen: ${hostBefore} -> ${hostAfter}`);
     // A friend's build link opens the builder with that build, then the address is the plain page again.
     const friend = await browser.newPage();
     watch(friend, 'friend');
@@ -82,8 +113,8 @@ const { chromium } = require('playwright');
   } catch (e) {
     failed = String(e);
   } finally {
-    stopPreview();
-    broker.close?.();
+    preview.stop();
+    server.stop();
     await browser?.close().catch((e) => console.error('cannot close the browser', e));
   }
   if (failed) { console.error(`FAIL ${failed}`); process.exit(1); }
