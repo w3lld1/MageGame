@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m4",
   "head": "cf3388f505a20045e5742128ec177a9a25c70796b7f328020555cf29f5a539a9",
-  "next": 3,
+  "next": 4,
   "builds": 0,
-  "active": null,
+  "active": {
+    "n": 3,
+    "id": "m4-look-plan",
+    "kind": "plan",
+    "branch": "slice/m4-3",
+    "base": "cf3388f505a20045e5742128ec177a9a25c70796b7f328020555cf29f5a539a9",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m4-look": "proposed"
   },
