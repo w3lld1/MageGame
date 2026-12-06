@@ -52,12 +52,21 @@
       "milestone": "m2-server"
     },
     {
-      "status": "needs_split",
+      "status": "split",
       "discards": 2,
       "id": "m2-server-timer",
       "kind": "build",
       "milestone": "m2-server",
-      "note": "review_missing:silent-failure-hunter"
+      "note": "review_missing:silent-failure-hunter",
+      "parked": false
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m2-server-run",
+      "kind": "build",
+      "milestone": "m2-server",
+      "parent": "m2-server-timer"
     }
   ],
   "paused": null
