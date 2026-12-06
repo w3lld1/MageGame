@@ -1,8 +1,7 @@
 // Client-only visual effects: particles, beam flashes, damage numbers, dash ghosts and screen shake.
 // They are fed by the GameEvents of the rules and never change the game.
-import { ARENA, type Element } from '../rules/data.ts';
+import type { Element } from '../rules/data.ts';
 import { mageCenter, type GameEvent, type State } from '../rules/sim.ts';
-import { GRID } from './grid.ts';
 
 export const ELEMENT_COLOR: Record<Element | 'lava', string[]> = {
   fire: ['#fff2b0', '#ffc845', '#ff8a2a', '#e8481c', '#8a2310'],
@@ -10,6 +9,9 @@ export const ELEMENT_COLOR: Record<Element | 'lava', string[]> = {
   lightning: ['#ffffff', '#f0d2ff', '#c77dff', '#9b4dff', '#5a1fa8'],
   lava: ['#fff2b0', '#ffb030', '#ff6a1a', '#c8300e', '#6a140a'],
 };
+
+/** The chars of the flash ring of a hit, in turn. */
+export const RING_CHARS: readonly string[] = ['*', '+', "'"];
 
 export interface Particle {
   x: number; // world units
@@ -82,7 +84,19 @@ export class Fx {
         case 'hit': {
           if (e.damage >= 1) {
             this.texts.push({ x: e.x, y: e.y - 18, text: `-${Math.round(e.damage)}`, color: ELEMENT_COLOR[e.element][1], t: 0.9 });
-            this.spark(e.x, e.y, e.element, Math.min(40, 8 + e.damage * 1.5), 45);
+            this.spark(e.x, e.y, e.element, Math.min(60, Math.round(10 + e.damage * 2.5)), 110);
+            // A flash ring: at 60 fps, drag 3 stops it at about 12 wu after 0.15 s.
+            const n = Math.min(36, 12 + Math.round(e.damage * 1.2));
+            for (let k = 0; k < n; k++) {
+              const a = (k / n) * Math.PI * 2 + this.rand() * 0.2;
+              const v = 95 * (0.9 + this.rand() * 0.2);
+              this.particles.push({
+                x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3, max: 0.3, heat: 0,
+                colors: ELEMENT_COLOR[e.element], gravity: 0, drag: 3, ch: RING_CHARS[k % 3],
+              });
+            }
+            // A hot core that barely moves: it lights the point of impact.
+            this.spark(e.x, e.y, e.element, 2, 4, { max: 0.4, heat: 2.5, drag: 6 });
             this.shake = Math.max(this.shake, Math.min(1.2, e.damage / 18));
           }
           break;
@@ -225,6 +239,3 @@ export class Fx {
     this.shake = Math.max(0, this.shake - dt * 4);
   }
 }
-
-/** World y to grid row (the arena height maps onto the grid rows). */
-export const row = (y: number): number => (y / ARENA.h) * GRID.rows;

@@ -8,13 +8,15 @@ import { addEvents, matchReport, newStats, statRows, type MatchStats } from './s
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
-import { GRID, Grid } from './grid.ts';
+import { Grid } from './grid.ts';
 import { Keys } from './input.ts';
 import { ARENAS } from '../rules/arena.ts';
 import { PROTOCOL, hostRoom, isSnapshot, joinRoom, newRoomCode, type Link } from './net.ts';
 import { cleanBuild, cleanInput, cleanSeq, takeInput, type Queued } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
 import { PALETTES, Scene } from './scene.ts';
+import type { View } from './camera.ts';
+import { arenaLook } from './backdrop.ts';
 import { TITLE } from './sprites.ts';
 
 type Mode = 'bot' | 'hotseat' | 'demo' | 'online';
@@ -43,13 +45,11 @@ const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
 const tips = document.getElementById('tips') as HTMLElement;
-const grid = new Grid(canvas, GRID.cols, GRID.rows);
+const grid = new Grid(canvas);
 const keys = new Keys(canvas);
 const sound = new Sound();
-let cell = { cellW: 8, cellH: 14 };
-const fit = (): void => { cell = grid.fit(window.innerWidth, window.innerHeight); };
-window.addEventListener('resize', fit);
-fit();
+/** The view of the last drawn frame, for the mouse aim. */
+let view: View = { x: 0, y: 0, cols: 1, rows: 1, cellW: 8, cellH: 14 };
 
 const DIFFICULTY = [
   { name: 'Ученик', skill: 0.3 },
@@ -118,7 +118,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
     labels: mode === 'bot' ? ['Ты', `Бот (${DIFFICULTY[prefs.difficulty].name})`] : mode === 'hotseat' ? ['Игрок 1', 'Игрок 2']
       : mode === 'online' ? (net?.role === 'host' ? ['Ты', 'Гость'] : ['Хозяин', 'Ты']) : ['Бот', 'Бот'],
     fx,
-    scene: new Scene(grid, fx),
+    scene: new Scene(fx),
     paused: false,
     net,
     prev: null,
@@ -241,8 +241,8 @@ function showHelp(): void {
 
 function inputs(b: Battle): [Input, Input] {
   const s = b.state;
-  if (b.net) return [keys.player1(cell.cellW, cell.cellH), remoteInput(b.net)];
-  const p1 = b.bots[0] ? b.bots[0].think(s) : keys.player1(cell.cellW, cell.cellH);
+  if (b.net) return [keys.player1(view), remoteInput(b.net)];
+  const p1 = b.bots[0] ? b.bots[0].think(s) : keys.player1(view);
   const p2 = b.bots[1] ? b.bots[1].think(s) : keys.player2(s);
   return [p1, p2];
 }
@@ -451,7 +451,7 @@ function tick(now: number): void {
       acc += dt;
       while (acc >= DT) {
         acc -= DT;
-        const input = keys.player1(cell.cellW, cell.cellH);
+        const input = keys.player1(view);
         const seq = localInput(b.net.pred, input, idle());
         b.net.link.send({ t: 'in', input, seq });
       }
@@ -491,7 +491,10 @@ function tick(now: number): void {
     }
     const pals: [typeof PALETTES[0], typeof PALETTES[1]] = [PALETTES[0], PALETTES[1]];
     const aim = b.net ? [b.net.role === 'host', b.net.role === 'guest'] : [b.mode !== 'demo', false];
-    battle?.scene.draw(shown, b.paused ? 0 : dt, b.labels, pals, aim, b.paused);
+    const screen = { w: window.innerWidth, h: window.innerHeight };
+    const f = b.scene.draw(shown, b.paused ? 0 : dt, screen, b.labels, pals, aim, b.paused);
+    grid.present(f, arenaLook(shown.arena).sky);
+    view = f.view;
   }
 }
 
