@@ -10,9 +10,12 @@
     "kind": "plan",
     "branch": "slice/m3-3",
     "base": "5a0ec895d85c491cb15e1329104f1949b13d5aa3607923da5508b93a3d8af052",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "a9d390e3130bd863ee281992143726df555f2f53eada1d41851a2c46a0ec7dfd"
+    "head": "a9d390e3130bd863ee281992143726df555f2f53eada1d41851a2c46a0ec7dfd",
+    "report": {
+      "reasons": []
+    }
   },
   "milestones": {
     "m3-client": "proposed"
