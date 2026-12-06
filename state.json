@@ -10,8 +10,9 @@
     "kind": "build",
     "branch": "slice/m4-4",
     "base": "5782721ff1ab95e77aa0b09f7ce8c50eb63d64eb796bede3ff21c35f2775d9c1",
-    "status": "started",
-    "infra": 0
+    "status": "submitted",
+    "infra": 0,
+    "head": "c45e8e05c4754475d6b2b519ac17f8d369f9c59f17ff12da711f088c6efcc1fc"
   },
   "milestones": {
     "m4-look": "proposed"
