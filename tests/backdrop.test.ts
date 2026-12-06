@@ -68,6 +68,15 @@ describe('backdrop', () => {
     expect(behind.ch.slice(row * VIEW.cols).some((ch) => ch !== ' ')).toBe(true);
   });
 
+  it('gives every arena its own sky, ground and backdrop', () => {
+    const looks = ARENAS.map((_, i) => arenaLook(i));
+    expect(new Set(looks.map((l) => l.sky)).size).toBe(ARENAS.length);
+    expect(new Set(looks.map((l) => l.ground[0])).size).toBe(ARENAS.length);
+    const a = drawn(0, VIEW, 0);
+    const b = drawn(1, VIEW, 0);
+    expect(a.fg).not.toEqual(b.fg);
+  });
+
   it('reads an index that is not an arena as the first one', () => {
     expect(arenaLook(ARENAS.length)).toEqual(arenaLook(0));
     expect(arenaLook(-1)).toEqual(arenaLook(0));

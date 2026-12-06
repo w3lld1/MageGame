@@ -63,8 +63,7 @@ export function stepLanding(a: Pick<Anim, 'landT' | 'wasAir'>, m: Mage, dt: numb
   a.wasAir = !m.grounded && m.hp > 0;
 }
 
-// shortcut: arena 0's sky for every arena; the m4-look-arenas slice gives each arena its own and must pass it on.
-export const BG = arenaLook(0).sky;
+const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
 /** Text the world layer may hold: it is strict ASCII, Russian goes to the HUD layer. */
 const ASCII_TEXT = /^[\x20-\x7e]*$/;
@@ -174,28 +173,37 @@ export class Scene {
   private background(s: State): void {
     const g = this.grid;
     for (const layer of backdropLayers(s.arena)) layer.draw(g, this.view, this.t);
-    // Platforms: a bright top edge and a rocky body that thins out at the bottom.
+    // Platforms: a bright top edge, a grained body darker with depth, and hanging rock. Rows are the ones that hold
+    // the platform's edges; the grain is keyed on the world cell, so it stays put while the camera moves.
+    const look = arenaLook(s.arena);
+    const gx0 = Math.round(this.view.x / CELL_WU.x);
+    const gy0 = Math.round(this.view.y / CELL_WU.y);
     for (const p of arenaOf(s).platforms) {
       const x0 = Math.round(this.cx(p.x));
       const x1 = Math.round(this.cx(p.x + p.w));
-      const y0 = Math.round(this.cy(p.y));
-      const y1 = Math.round(this.cy(p.y + p.h));
+      const y0 = Math.floor(this.cy(p.y));
+      const y1 = Math.floor(this.cy(p.y + p.h - 1e-6)) + 1;
       const pillar = p.w < 8;
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           if (pillar) {
             const edge = x === x0 || x === x1 - 1;
-            g.put(x, y, edge ? '|' : ((y - y0) % 3 === 0 ? '=' : '#'), edge ? '#9aa3b5' : '#4a5163');
-          } else if (y === y0) g.put(x, y, x === x0 ? '[' : x === x1 - 1 ? ']' : '=', '#b8c0d0');
-          else g.put(x, y, (x - x0 + y - y0) % 4 === 0 ? '#' : ((x - x0) * 7 + y - y0) % 5 === 0 ? '%' : ':', '#4a5163');
+            g.put(x, y, edge ? '|' : ((y - y0) % 3 === 0 ? '=' : '#'), look.wall[edge ? 0 : 1]);
+          } else if (y === y0) g.put(x, y, x === x0 ? '[' : x === x1 - 1 ? ']' : '=', look.edge);
+          else {
+            const grain = mod((x + gx0) * 7 + (y + gy0) * 3, 11);
+            const ch = grain < 2 ? '#' : grain < 4 ? '%' : grain === 4 ? 'o' : grain < 7 ? '.' : ':';
+            g.put(x, y, ch, look.ground[Math.min(look.ground.length - 1, y - y0 - 1 + (ch === '.' ? 1 : 0))]);
+          }
         }
       }
       if (!pillar) {
         // Hanging rock under the platform.
+        const rock = look.ground[look.ground.length - 1];
         for (let x = x0 + 2; x < x1 - 2; x++) {
           const k = x - x0;
           const depth = Math.round(1.5 + Math.sin(k * 0.9) + Math.cos(k * 0.37) * 1.2);
-          for (let d = 0; d < depth; d++) g.put(x, y1 + d, d === depth - 1 ? (k % 2 ? 'V' : 'v') : '%', d === depth - 1 ? '#2c3140' : '#3a4050');
+          for (let d = 0; d < depth; d++) g.put(x, y1 + d, d === depth - 1 ? (k % 2 ? 'V' : 'v') : '%', rock);
         }
       }
     }

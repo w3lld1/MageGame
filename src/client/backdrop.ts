@@ -24,18 +24,34 @@ export interface BackdropLayer {
   draw(cells: Cells, view: View, t: number): void;
 }
 
-const LOOK: ArenaLook = {
-  sky: '#06070b',
-  far: ['#1c2233', '#2a3148', '#121622', '#0d1019'],
-  ground: ['#b8c0d0', '#4a5163'],
-  edge: '#b8c0d0',
-  wall: ['#9aa3b5', '#4a5163'],
-};
+/** One look per arena of `ARENAS`, in the same order: night ruins, violet dusk towers, green dawn steps. */
+const LOOKS: readonly ArenaLook[] = [
+  {
+    sky: '#06070b',
+    far: ['#1c2233', '#2a3148', '#121622', '#0d1019'],
+    ground: ['#6a7385', '#4a5163', '#2c3140'],
+    edge: '#b8c0d0',
+    wall: ['#9aa3b5', '#4a5163'],
+  },
+  {
+    sky: '#0b0610',
+    far: ['#2c1d38', '#4a3560', '#1d1228', '#150c1d'],
+    ground: ['#8a6a9c', '#5e4570', '#33243f'],
+    edge: '#e0c6ee',
+    wall: ['#b394c4', '#5a4168'],
+  },
+  {
+    sky: '#040a09',
+    far: ['#173129', '#2e5848', '#0f231c', '#0a1814'],
+    ground: ['#9c8a52', '#6e5f36', '#3e3520'],
+    edge: '#efdca0',
+    wall: ['#c4b07a', '#6a5a32'],
+  },
+];
 
 /** The look of an arena; an index that is not an arena reads as the first one. */
-// shortcut: `arena` is unused until each arena has its own look (the m4-look-arenas slice).
-export function arenaLook(_arena: number): ArenaLook {
-  return LOOK;
+export function arenaLook(arena: number): ArenaLook {
+  return LOOKS[arena] ?? LOOKS[0];
 }
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
@@ -79,17 +95,20 @@ export function backdropLayers(arena: number): BackdropLayer[] {
   if (hit) return hit;
   // far: two star colours, then mountains, then ruins.
   const [dim, bright, hills, ruins] = arenaLook(arena).far;
+  // Each arena sees another stretch of the same endless layers; an index that is not an arena reads as the first.
+  const shift = (LOOKS[arena] ? arena : 0) * 97;
   const stars = layer(0.15, (c, col, gx, oy, _bottom, t) => {
     // Twinkling changes the character, never the place.
     const twinkle = (Math.sin(t * 1.3 + gx * 0.7) + 1) / 2 > 0.85;
     for (let row = 0; row < c.rows; row++) {
-      const r = hash(gx, oy + row);
+      const r = hash(gx + shift, oy + row);
       if (r >= 0.05) continue;
       const ch = r < 0.04 ? '.' : r < 0.045 ? '+' : '*';
       c.put(col, row, twinkle && ch === '.' ? '+' : ch, r < 0.025 ? dim : bright);
     }
   });
-  const mountains = layer(0.35, (c, col, gx, oy, bottom) => {
+  const mountains = layer(0.35, (c, col, lx, oy, bottom) => {
+    const gx = lx + shift;
     const height = (x: number): number => Math.round(c.rows * (0.3 + 0.08 * Math.sin(x / 7) + 0.05 * Math.sin(x / 2.3)));
     const h = height(gx);
     const l = height(gx - 1);
@@ -97,7 +116,8 @@ export function backdropLayers(arena: number): BackdropLayer[] {
     const ridge = l < h && r < h ? '^' : l < r ? '/' : l > r ? '\\' : '_';
     fill(c, col, oy, bottom - h, (gy) => (gy === bottom - h ? ridge : mod(gx * 7 + gy, 5) === 0 ? '.' : mod(gx + gy * 3, 11) === 0 ? ':' : ''), hills);
   });
-  const towers = layer(0.6, (c, col, gx, oy, bottom) => {
+  const towers = layer(0.6, (c, col, lx, oy, bottom) => {
+    const gx = lx + shift;
     // Distant ruined towers over a broken wall.
     const tower = Math.abs(mod(gx * 37, 53) - 26) < 4 ? 18 + mod(gx * 13, 9) : 0;
     const h = Math.max(tower, Math.round(8 + 4 * Math.sin(gx / 9) + 3 * Math.sin(gx / 3.7)));
