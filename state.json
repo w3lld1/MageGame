@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m4",
   "head": "8a7a882653a194ef188edc09e6a811c5ef40a4568bb966b86d205af991627472",
-  "next": 11,
+  "next": 12,
   "builds": 7,
-  "active": null,
+  "active": {
+    "n": 11,
+    "id": "m4-look-arenas",
+    "kind": "build",
+    "branch": "slice/m4-11",
+    "base": "8a7a882653a194ef188edc09e6a811c5ef40a4568bb966b86d205af991627472",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m4-look": "proposed"
   },
