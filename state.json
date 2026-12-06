@@ -50,6 +50,13 @@
       "id": "m2-server-leave",
       "kind": "build",
       "milestone": "m2-server"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m2-server-timer",
+      "kind": "build",
+      "milestone": "m2-server"
     }
   ],
   "paused": null
