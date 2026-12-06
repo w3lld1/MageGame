@@ -1,27 +1,10 @@
 {
   "version": 1,
   "tag": "m2",
-  "head": "f1aa049508cc3a68f5161bd997eb84a2284dc86594d4cf4ed2465947a92f351c",
+  "head": "48fcf2020deecfc5bc9c5fe2d0b10b09d0d418f8636f0118daba9458a700cad6",
   "next": 7,
-  "builds": 1,
-  "active": {
-    "n": 6,
-    "id": "m2-server-leave",
-    "kind": "build",
-    "branch": "slice/m2-6",
-    "base": "f1aa049508cc3a68f5161bd997eb84a2284dc86594d4cf4ed2465947a92f351c",
-    "status": "kept",
-    "infra": 0,
-    "head": "48fcf2020deecfc5bc9c5fe2d0b10b09d0d418f8636f0118daba9458a700cad6",
-    "report": {
-      "scenarios": {
-        "passed": 32,
-        "total": 34,
-        "passedBefore": 27
-      },
-      "reasons": []
-    }
-  },
+  "builds": 2,
+  "active": null,
   "milestones": {
     "m2-server": "approved"
   },
@@ -62,7 +45,7 @@
       "milestone": "m2-server"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m2-server-leave",
       "kind": "build",
