@@ -5,7 +5,17 @@
   "next": 1,
   "builds": 0,
   "active": null,
-  "milestones": {},
-  "queue": [],
+  "milestones": {
+    "m2-server": "proposed"
+  },
+  "queue": [
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m2-server-prd",
+      "kind": "prd",
+      "milestone": "m2-server"
+    }
+  ],
   "paused": null
 }
