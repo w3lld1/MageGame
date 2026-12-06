@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m4",
   "head": "ae8a65826dbbe380a419a056fe4889a00ad37043e011ffa033cb707b44f14525",
-  "next": 6,
+  "next": 7,
   "builds": 2,
-  "active": null,
+  "active": {
+    "n": 6,
+    "id": "m4-look-scene",
+    "kind": "build",
+    "branch": "slice/m4-6",
+    "base": "ae8a65826dbbe380a419a056fe4889a00ad37043e011ffa033cb707b44f14525",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m4-look": "proposed"
   },
