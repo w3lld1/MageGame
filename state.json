@@ -15,6 +15,13 @@
       "id": "m3-client-prd",
       "kind": "prd",
       "milestone": "m3-client"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m3-client-spec",
+      "kind": "spec",
+      "milestone": "m3-client"
     }
   ],
   "paused": null
