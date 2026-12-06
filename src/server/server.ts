@@ -45,9 +45,11 @@ const MESSAGES: Record<Exclude<Refusal, RoomError>, string> = {
   'bad-version': 'Версия игры устарела, обновите страницу',
 };
 
+/** Lag in tick periods past which the timer drops the backlog instead of catching up. */
+export const MAX_CATCH_UP = 5;
+
 /** Ticks owed by the clock at `now` and the next due time: a late interval catches up so the game keeps its pace,
  * but a lag over MAX_CATCH_UP periods (a stalled process) drops the backlog and resyncs instead of bursting. */
-export const MAX_CATCH_UP = 5;
 export function catchUp(due: number, now: number, period: number): { ticks: number; due: number } {
   if (now - due > MAX_CATCH_UP * period) due = now - period; // resync: this tick and the one before it
   let ticks = 0;
@@ -180,17 +182,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     }
   };
 
-  const tickAll = (): void => {
-    for (const [code, entry] of rooms) {
-      try {
-        tickRoom(code, entry);
-      } catch (err) {
-        drop(code, entry, err);
-      }
-    }
-  };
-
-  function tickRoom(code: string, entry: Entry): void {
+  const tickRoom = (code: string, entry: Entry): void => {
     const { room, conns } = entry;
     entry.waited = room.status() === 'waiting' ? entry.waited + 1 : 0;
     if (entry.waited > limits.waitTicks) {
@@ -211,7 +203,17 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
       const conn = conns[i];
       if (conn) send(conn, { t: 'snap', v: PROTOCOL, state: snap.state, events: snap.events, ack: snap.ack[i] });
     }
-  }
+  };
+
+  const tickAll = (): void => {
+    for (const [code, entry] of rooms) {
+      try {
+        tickRoom(code, entry);
+      } catch (err) {
+        drop(code, entry, err);
+      }
+    }
+  };
 
   const period = 1000 / TICK_RATE;
   let due = performance.now();

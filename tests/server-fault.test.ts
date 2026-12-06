@@ -20,6 +20,7 @@ let s: RoomServer | undefined;
 afterEach(async () => {
   await s?.close();
   vi.restoreAllMocks();
+  fault.arena = -1;
 });
 
 async function client(port: number) {
@@ -61,6 +62,11 @@ it('drops only the room whose tick throws and frees its code', async () => {
   expect(good.a.msgs.some((m) => m.t === 'snap')).toBe(true);
   expect(s.rooms()).toBe(1);
   expect(error).toHaveBeenCalledWith('glyph server: room bad dropped:', expect.any(Error));
+  const last = () => Math.max(...good.a.msgs.flatMap((m) => (m.t === 'snap' ? [m.state.tick] : [])));
+  const before = last();
+  s.step(2);
+  await until(() => last() > before);
+  expect(last()).toBeGreaterThan(before); // the healthy room keeps ticking
   // The lobby freed "bad": a new room may take that code again.
   fault.arena = -1;
   expect((await pair(0)).code).toBe('bad');

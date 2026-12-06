@@ -6,6 +6,7 @@ import { NO_INPUT } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
 import { LIMITS, type Limits } from '../src/server/limits.ts';
 import { PROTOCOL, type ServerMessage } from '../src/server/protocol.ts';
+import { TICK_RATE } from '../src/rules/data.ts';
 import { catchUp, MAX_CATCH_UP, startServer, type RoomServer } from '../src/server/server.ts';
 
 const servers: RoomServer[] = [];
@@ -196,8 +197,11 @@ describe('room server', () => {
     expect(p1.msgs).toEqual([{ t: 'seat', v: PROTOCOL, code: 'r1', seat: 1 }]);
     expect(s.rooms()).toBe(1);
   });
-  it('ticks by itself without manual and stops after close', async () => {
+  it('ticks by itself at TICK_RATE without manual and stops after close', async () => {
+    const set = vi.spyOn(globalThis, 'setInterval');
     const s = await startServer({ port: 0, makeCode: () => 'auto' });
+    const timer = set.mock.results[0]?.value;
+    set.mockRestore();
     servers.push(s);
     const p0 = await client(s.port);
     p0.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
@@ -205,14 +209,20 @@ describe('room server', () => {
     await until(() => p0.msgs.some((m) => m.t === 'seat'));
     p1.send({ t: 'join', v: PROTOCOL, code: 'auto', build: PRESETS[1] });
     const ticks = () => p0.msgs.flatMap((m) => (m.t === 'snap' ? [m.state.tick] : []));
-    expect(await until(() => ticks().length >= 5)).toBe(true);
+    expect(await until(() => ticks().length >= 1)).toBe(true);
+    const [first, start] = [ticks()[0], performance.now()];
+    expect(await until(() => ticks().length >= 10)).toBe(true);
     const seen = ticks();
     expect(seen.slice(1).map((t, i) => t - seen[i])).toEqual(seen.slice(1).map(() => 2)); // one snapshot per two ticks
+    const rate = ((seen.at(-1)! - first) * 1000) / (performance.now() - start);
+    expect(rate).toBeGreaterThan(TICK_RATE * 0.5); // loose: a busy CI box, but a wrong period is off by far more
+    expect(rate).toBeLessThan(TICK_RATE * 2);
     const clear = vi.spyOn(globalThis, 'clearInterval');
     try {
       await s.close();
       // close() also terminates the sockets, so silence on p0 alone would not prove the timer stopped.
-      expect(clear).toHaveBeenCalledWith(expect.anything());
+      expect(timer).toBeDefined();
+      expect(clear).toHaveBeenCalledWith(timer);
     } finally {
       clear.mockRestore();
     }
@@ -236,21 +246,34 @@ describe('catchUp', () => {
 });
 
 describe('npm run server', () => {
-  const run = (port: string) =>
-    new Promise<{ code: number | null; err: string }>((ok) => {
+  // Runs main.ts until it exits, or until `until` shows on stdout; never leaves the child running.
+  const run = (port: string, until?: string) =>
+    new Promise<{ code: number | null; out: string; err: string }>((ok) => {
       const child = spawn(process.execPath, ['--experimental-strip-types', 'src/server/main.ts'], { env: { ...process.env, PORT: port } });
-      let err = '';
+      let [out, err] = ['', ''];
+      const kill = setTimeout(() => child.kill(), 4000);
+      child.stdout.on('data', (b: Buffer) => {
+        out += b.toString();
+        if (until && out.includes(until)) child.kill();
+      });
       child.stderr.on('data', (b: Buffer) => { err += b.toString(); });
-      child.on('exit', (code) => ok({ code, err }));
+      child.on('exit', (code) => {
+        clearTimeout(kill);
+        ok({ code, out, err });
+      });
     });
-  it.each(['', ' ', 'abc', '-1', '70000'])('exits 1 on a bad PORT %j', async (port) => {
+  it('listens on a valid PORT', async () => {
+    const { out } = await run('0', 'glyph server: listening on');
+    expect(out).toMatch(/glyph server: listening on [1-9]\d*/);
+  });
+  it.each(['', ' ', 'abc', '-1', '65536', '1e3', '0x10'])('exits 1 on a bad PORT %j', async (port) => {
     const { code, err } = await run(port);
     expect(code).toBe(1);
     expect(err).toContain('glyph server: bad PORT');
   });
   it('exits 1 with a readable line when the port is taken', async () => {
     const blocker = createServer();
-    await new Promise<void>((ok) => blocker.listen(0, '0.0.0.0', ok));
+    await new Promise<void>((ok) => blocker.listen(0, ok)); // the default host, as the server's
     try {
       const port = (blocker.address() as { port: number }).port;
       const { code, err } = await run(String(port));
