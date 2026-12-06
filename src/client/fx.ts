@@ -11,7 +11,7 @@ export const ELEMENT_COLOR: Record<Element | 'lava', string[]> = {
 };
 
 /** The chars of the flash ring of a hit, in turn. */
-export const RING_CHARS = ['*', '+', "'"];
+export const RING_CHARS: readonly string[] = ['*', '+', "'"];
 
 export interface Particle {
   x: number; // world units

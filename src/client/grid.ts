@@ -39,7 +39,6 @@ export class Grid {
     const key = `${w}x${h}${color}${ch}`;
     let g = this.atlas.get(key);
     if (g) return g;
-    if (this.atlas.size >= ATLAS_MAX) this.atlas.clear();
     g = document.createElement('canvas');
     g.width = w;
     g.height = h;
@@ -58,6 +57,7 @@ export class Grid {
   /** Draws a frame's world layer with its shake, then the HUD layer over it, unshaken. Each layer keeps its exact cell
    * pitch in CSS px (cells snap to device pixels), so the scene's mapping from world cells to HUD cells holds. */
   present(frame: Frame, background: string): void {
+    if (this.atlas.size >= ATLAS_MAX) this.atlas.clear();
     const dpr = window.devicePixelRatio || 1;
     this.fit(dpr);
     const { ctx } = this;

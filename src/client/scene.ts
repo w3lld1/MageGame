@@ -33,7 +33,7 @@ interface Anim {
 
 /** The form a mage's cast pose shows: the spell being charged, else the last one cast. */
 export function castFormOf(m: Mage): Form | undefined {
-  return m.casting ? m.build.spells[m.casting.slot].form : m.lastCastForm ?? undefined;
+  return m.casting ? m.build.spells[m.casting.slot]?.form : m.lastCastForm ?? undefined;
 }
 
 /** Which pose a mage is drawn in. `landT` is the time left of the landing squash. */

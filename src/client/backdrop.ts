@@ -20,7 +20,7 @@ export interface ArenaLook {
 
 export interface BackdropLayer {
   /** 0 < depth < 1: the layer is drawn as if the view's top-left were at (view.x * depth, view.y * depth). */
-  depth: number;
+  readonly depth: number;
   draw(cells: Cells, view: View, t: number): void;
 }
 

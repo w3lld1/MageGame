@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { Cells } from '../src/client/cells.ts';
+import { Cells, MIX_STEPS } from '../src/client/cells.ts';
 
 describe('Cells', () => {
+  it('light tints a char in a few colour steps, so the glyph atlas stays small', () => {
+    const colours = new Set<string>();
+    for (let k = 1; k <= 200; k++) {
+      const c = new Cells(1, 1);
+      c.put(0, 0, '#', '#204080');
+      c.addLight(0, 0, (k / 200) * 1.4, '#ffaa00');
+      c.resolve();
+      colours.add(c.fg[0]);
+    }
+    expect(colours.size).toBeLessThanOrEqual(MIX_STEPS + 1);
+  });
+
   it('put outside the buffer writes nothing', () => {
     const c = new Cells(4, 3);
     c.put(-1, 0, 'x', '#fff');

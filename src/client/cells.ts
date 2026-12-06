@@ -4,11 +4,18 @@
 import { CELL_ASPECT } from './camera.ts';
 
 const RAMP = ' .,:-=+*#%@';
+// Light tints in a few steps: every distinct colour is a new glyph in the renderer's atlas.
+export const MIX_STEPS = 8;
 
 /** '#rgb' or '#rrggbb' as [r, g, b]. */
+const parsed = new Map<string, number[]>(); // a frame mixes the same few palette colours thousands of times
 function rgb(hex: string): number[] {
+  let c = parsed.get(hex);
+  if (c) return c;
   const h = hex.length === 4 ? hex.slice(1).replace(/./g, '$&$&') : hex.slice(1, 7);
-  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  c = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  if (parsed.size < 4096) parsed.set(hex, c);
+  return c;
 }
 
 /** Colour `a` moved the share `t` (0..1) towards colour `b`. */
@@ -107,7 +114,7 @@ export class Cells {
       if (this.ch[i] === ' ' || l > 1.4) {
         this.ch[i] = RAMP[Math.min(RAMP.length - 1, Math.max(1, Math.floor(l * 3.2)))];
         this.fg[i] = this.lightColor[i];
-      } else this.fg[i] = mix(this.fg[i], this.lightColor[i], Math.min(0.7, l * 0.5));
+      } else this.fg[i] = mix(this.fg[i], this.lightColor[i], Math.min(0.7, Math.round(l * 0.5 * MIX_STEPS) / MIX_STEPS));
     }
     this.light.fill(0);
   }
