@@ -6,6 +6,8 @@ import type { Form } from '../rules/data.ts';
 
 export const SPRITE_W = 10;
 export const SPRITE_H = 11;
+/** The front hand of the cast torso, facing right: the staff starts there. */
+export const HAND = { col: 9, row: 5 } as const;
 
 /** Colour roles a sprite cell can take; the renderer maps them to the mage's palette. */
 export type Role = 'hat' | 'accent' | 'skin' | 'beard' | 'eye' | 'robe' | 'trim' | 'cloak' | 'boot' | 'glow';
@@ -113,7 +115,7 @@ export function mageFrame(p: PoseParams): Frame {
   const head = p.pose === 'hurt' || p.pose === 'dead' ? HEADS.hurt : p.pose === 'cast' || p.pose === 'castUp' ? HEADS.cast : p.blink ? HEADS.blink : HEADS.normal;
   stamp(out, { rows: head, role: 'skin', special: { o: 'eye', O: 'eye', x: 'eye', '-': 'eye', v: 'beard', V: 'beard' } }, 3 + bob);
   const torso = p.pose === 'cast' ? TORSOS.cast : p.pose === 'castUp' ? TORSOS.up : p.pose === 'hurt' ? TORSOS.hurt : p.pose === 'dash' ? TORSOS.dash : TORSOS.idle;
-  stamp(out, { rows: torso, role: 'robe', special: { v: 'beard', '=': 'trim', '#': 'accent', '(': 'skin', ')': 'skin', _: 'skin' } }, 5 + bob);
+  stamp(out, { rows: torso, role: 'robe', special: { v: 'beard', '=': 'trim', '#': 'accent', '(': 'skin', ')': 'skin', _: 'skin' } }, HAND.row + bob);
   const skirt = SKIRTS[p.pose === 'run' ? Math.floor(f / 2) % 3 : p.pose === 'hover' || p.pose === 'dash' ? 2 : p.pose === 'jump' ? 3 : 0];
   stamp(out, { rows: bob ? [skirt[1]] : skirt, role: 'robe', special: { _: 'trim' } }, 7 + bob);
   let legs: string[];

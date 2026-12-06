@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CELL_WU, MAGE_BOX } from '../src/client/camera.ts';
 import { poseOf, stepLanding } from '../src/client/scene.ts';
-import { SPRITE_H, SPRITE_W, mageFrame, mirror, type Pose } from '../src/client/sprites.ts';
+import { HAND, SPRITE_H, SPRITE_W, mageFrame, mirror, type Pose } from '../src/client/sprites.ts';
 import { createGame } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
 
@@ -34,9 +34,18 @@ describe('mage sprite', () => {
         const robe = rows('robe');
         const boot = rows('boot');
         expect(Math.min(...boot), `${pose} ${f}`).toBe(Math.max(...robe) + 1);
+        for (const row of frame.slice(SPRITE_H - 2)) for (const c of row) if (c) expect(['boot', 'glow'], `${pose} ${f}: boot rows`).toContain(c.role);
         expect(Math.max(...boot, ...rows('glow').filter((y) => y >= SPRITE_H - 2)), `${pose} ${f}: feet`).toBe(SPRITE_H - 1);
       }
     }
+  });
+});
+
+describe('staff hand', () => {
+  it('HAND is the front hand of the cast frame, on both facings', () => {
+    const cast = mageFrame({ pose: 'cast', frame: 0, blink: false });
+    expect(cast[HAND.row][HAND.col]?.role).toBe('skin');
+    expect(mirror(cast)[HAND.row][SPRITE_W - 1 - HAND.col]?.role).toBe('skin');
   });
 });
 

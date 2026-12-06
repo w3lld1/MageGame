@@ -6,7 +6,7 @@ import { spellCost, NAMES } from '../rules/spell.ts';
 import { ELEMENT_COLOR, type Fx } from './fx.ts';
 import { Cells } from './cells.ts';
 import { CELL_ASPECT, CELL_WU, follow, newCamera, toCell, type Screen, type View } from './camera.ts';
-import { SPRITE_H, SPRITE_W, mageFrame, mirror, staffChars, type Pose, type Role } from './sprites.ts';
+import { HAND, SPRITE_H, SPRITE_W, mageFrame, mirror, staffChars, type Pose, type Role } from './sprites.ts';
 
 export interface Palette {
   name: string;
@@ -412,9 +412,10 @@ export class Scene {
     // Staff: from the front hand, pointing at the aim while casting, upright otherwise.
     const c = mageCenter(m);
     // The staff kicks back a cell for a moment right after a cast.
-    const handX = this.cx(x) + m.facing * (m.castFlash < 0.08 ? 3 : 4);
-    // The front hand is on the sprite's first torso row (sprites.ts).
-    const handRow = this.cy(y) - SPRITE_H + 5;
+    // Anchored to the sprite's own rounded corner, so the staff stays on the hand; it ignores the idle and run bob.
+    const kick = m.castFlash < 0.08 ? 1 : 0;
+    const handX = m.facing > 0 ? left + HAND.col - kick : left + SPRITE_W - 1 - HAND.col + kick;
+    const handRow = top + HAND.row;
     const casting = m.casting || m.castFlash < 0.3;
     const aimA = Math.atan2(this.cy(m.aimY) - this.cy(c.y), this.cx(m.aimX) - this.cx(c.x));
     const angle = casting ? aimA : m.facing > 0 ? -Math.PI / 2 + 0.25 : -Math.PI / 2 - 0.25;
