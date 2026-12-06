@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m3",
   "head": "9f86e2bce9fcfbc621c81424af1f383d789971987de9e8185a6068c2f7a52035",
-  "next": 2,
+  "next": 3,
   "builds": 0,
-  "active": null,
+  "active": {
+    "n": 2,
+    "id": "m3-client-spec",
+    "kind": "spec",
+    "branch": "slice/m3-2",
+    "base": "9f86e2bce9fcfbc621c81424af1f383d789971987de9e8185a6068c2f7a52035",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m3-client": "proposed"
   },
