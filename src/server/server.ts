@@ -51,10 +51,10 @@ export const MAX_CATCH_UP = 5;
 /** Ticks owed by the clock at `now` and the next due time: a late interval catches up so the game keeps its pace,
  * but a lag over MAX_CATCH_UP periods (a stalled process) drops the backlog and resyncs instead of bursting. */
 export function catchUp(due: number, now: number, period: number): { ticks: number; due: number } {
-  if (now - due > MAX_CATCH_UP * period) due = now - period; // resync: this tick and the one before it
+  let next = now - due > MAX_CATCH_UP * period ? now - period : due; // resync: this tick and the one before it
   let ticks = 0;
-  for (; due <= now; due += period) ticks++;
-  return { ticks, due };
+  for (; next <= now; next += period) ticks++;
+  return { ticks, due: next };
 }
 
 /** Opens the port and resolves once it listens; rejects when the port cannot be bound. */
@@ -147,8 +147,8 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
   wss.on('connection', (ws) => {
     const conn: Conn = { ws, code: null, seat: null, lastSeq: 0 };
     // Before anything else: ws emits 'error' on an oversized message, and an unhandled 'error' kills the process.
-    ws.on('error', () => detach(conn));
-    ws.on('close', () => detach(conn));
+    ws.on('error', () => guard(conn, () => detach(conn)));
+    ws.on('close', () => guard(conn, () => detach(conn)));
     ws.on('message', (data) => {
       received++;
       let msg: unknown;
@@ -157,9 +157,27 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
       } catch {
         return;
       }
-      if (typeof msg === 'object' && msg !== null && !Array.isArray(msg)) handle(conn, msg as Record<string, unknown>);
+      if (typeof msg === 'object' && msg !== null && !Array.isArray(msg)) {
+        guard(conn, () => handle(conn, msg as Record<string, unknown>));
+      }
     });
   });
+
+  // A throw while handling a socket event (a rules bug reached by a message or a leave) drops the player's room,
+  // or closes that one socket if it has no room yet: an uncaught throw in a ws listener would kill the process.
+  const guard = (conn: Conn, fn: () => void): void => {
+    const code = conn.code; // detach clears conn.code before the room code that may throw
+    try {
+      fn();
+    } catch (err) {
+      const entry = code === null ? undefined : rooms.get(code);
+      if (code !== null && entry) drop(code, entry, err);
+      else {
+        console.error('glyph server: message failed, socket closed:', err);
+        conn.ws.close(1011, 'internal error');
+      }
+    }
+  };
 
   // A throw in one room's tick (a rules bug) drops that room, never the process and every other room.
   const drop = (code: string, entry: Entry, err: unknown): void => {
@@ -170,15 +188,17 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
       if (conn) {
         conn.code = null;
         conn.seat = null;
-        conn.ws.close();
+        conn.ws.close(1011, 'internal error');
       }
     }
-    try {
-      // Seat 1 first: in the intro leave(0) would move seat 1 to seat 0 and leave(1) would then miss it.
-      entry.room.leave(1);
-      entry.room.leave(0); // both seats gone: the lobby frees the code
-    } catch (e) {
-      console.error(`glyph server: room ${code} could not leave the lobby, its code stays taken:`, e);
+    // Seat 1 first: in the intro leave(0) would move seat 1 to seat 0 and leave(1) would then miss it.
+    // Each seat on its own: leave(1) may throw on the broken game, and leave(0) can still free the code.
+    for (const seat of [1, 0] as const) {
+      try {
+        entry.room.leave(seat);
+      } catch (e) {
+        console.error(`glyph server: room ${code} seat ${seat} could not leave, the code may stay taken:`, e);
+      }
     }
   };
 

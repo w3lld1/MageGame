@@ -207,16 +207,20 @@ describe('room server', () => {
     p0.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
     const p1 = await client(s.port);
     await until(() => p0.msgs.some((m) => m.t === 'seat'));
+    // Arrival time of each snapshot: the rate is taken between snapshots, never from when a poll saw them.
+    const seen: [tick: number, at: number][] = [];
+    p0.ws.addEventListener('message', (e) => {
+      const m = JSON.parse(String(e.data)) as ServerMessage;
+      if (m.t === 'snap') seen.push([m.state.tick, performance.now()]);
+    });
     p1.send({ t: 'join', v: PROTOCOL, code: 'auto', build: PRESETS[1] });
-    const ticks = () => p0.msgs.flatMap((m) => (m.t === 'snap' ? [m.state.tick] : []));
-    expect(await until(() => ticks().length >= 1)).toBe(true);
-    const [first, start] = [ticks()[0], performance.now()];
-    expect(await until(() => ticks().length >= 10)).toBe(true);
-    const seen = ticks();
-    expect(seen.slice(1).map((t, i) => t - seen[i])).toEqual(seen.slice(1).map(() => 2)); // one snapshot per two ticks
-    const rate = ((seen.at(-1)! - first) * 1000) / (performance.now() - start);
-    expect(rate).toBeGreaterThan(TICK_RATE * 0.5); // loose: a busy CI box, but a wrong period is off by far more
-    expect(rate).toBeLessThan(TICK_RATE * 2);
+    expect(await until(() => seen.length >= 30)).toBe(true);
+    expect(seen.slice(1).map(([t], i) => t - seen[i][0])).toEqual(seen.slice(1).map(() => 2)); // one snapshot per two ticks
+    const [[t0, a0], [t1, a1]] = [seen[0], seen.at(-1)!];
+    const rate = ((t1 - t0) * 1000) / (a1 - a0);
+    // A timer that ran one tick per callback (every half period) would be near 2x; a stall of the box loses ticks.
+    expect(rate).toBeGreaterThan(TICK_RATE * 0.7);
+    expect(rate).toBeLessThan(TICK_RATE * 1.4);
     const clear = vi.spyOn(globalThis, 'clearInterval');
     try {
       await s.close();
@@ -246,15 +250,19 @@ describe('catchUp', () => {
 });
 
 describe('npm run server', () => {
-  // Runs main.ts until it exits, or until `until` shows on stdout; never leaves the child running.
-  const run = (port: string, until?: string) =>
+  // Runs main.ts until it exits, or until `until` shows on stdout; then runs `act` and stops the child with SIGTERM.
+  // Never leaves the child running.
+  const run = (port: string, until?: string, act: (out: string) => Promise<void> = async () => {}) =>
     new Promise<{ code: number | null; out: string; err: string }>((ok) => {
       const child = spawn(process.execPath, ['--experimental-strip-types', 'src/server/main.ts'], { env: { ...process.env, PORT: port } });
-      let [out, err] = ['', ''];
-      const kill = setTimeout(() => child.kill(), 4000);
+      let [out, err, acting] = ['', '', false];
+      const kill = setTimeout(() => child.kill('SIGKILL'), 4000);
       child.stdout.on('data', (b: Buffer) => {
         out += b.toString();
-        if (until && out.includes(until)) child.kill();
+        if (until && out.includes(until) && !acting) {
+          acting = true;
+          act(out).catch(() => {}).finally(() => child.kill('SIGTERM'));
+        }
       });
       child.stderr.on('data', (b: Buffer) => { err += b.toString(); });
       child.on('exit', (code) => {
@@ -262,9 +270,19 @@ describe('npm run server', () => {
         ok({ code, out, err });
       });
     });
-  it('listens on a valid PORT', async () => {
-    const { out } = await run('0', 'glyph server: listening on');
+  it('listens on a valid PORT and closes on SIGTERM', async () => {
+    let opened = false;
+    const { code, out } = await run('0', 'glyph server: listening on', async (o) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${/listening on (\d+)/.exec(o)?.[1]}`);
+      await new Promise((ok, fail) => {
+        ws.addEventListener('open', ok);
+        ws.addEventListener('error', fail);
+      });
+      opened = true; // the printed port really accepts a client
+    });
     expect(out).toMatch(/glyph server: listening on [1-9]\d*/);
+    expect(opened).toBe(true);
+    expect(code).toBe(0); // SIGTERM closed the server and the process ended by itself, not killed
   });
   it.each(['', ' ', 'abc', '-1', '65536', '1e3', '0x10'])('exits 1 on a bad PORT %j', async (port) => {
     const { code, err } = await run(port);
