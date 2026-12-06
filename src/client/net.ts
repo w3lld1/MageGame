@@ -9,7 +9,7 @@ import { PROTOCOL as SERVER_PROTOCOL, type ClientMessage, type Refusal } from '.
 import type { Seat } from '../server/room.ts';
 
 /** Milliseconds every message waits before it is sent; set only by the end-to-end test build (VITE_NET_DELAY). */
-const SEND_DELAY = Number(import.meta.env.VITE_NET_DELAY) || 0;
+const SEND_DELAY = Number(import.meta.env?.VITE_NET_DELAY) || 0; // `?.`: plain Node has no import.meta.env
 
 /** A server snapshot message that has the shape the scene draws; anything else from the server is dropped. */
 export function isSnapshot(m: unknown): m is { t: 'snap'; state: State; events: GameEvent[]; ack: unknown } {
@@ -18,7 +18,10 @@ export function isSnapshot(m: unknown): m is { t: 'snap'; state: State; events: 
   const st = r.state as Record<string, unknown> | null;
   if (r.t !== 'snap' || !Array.isArray(r.events) || r.events.length > 500 || typeof st !== 'object' || st === null) return false;
   const lists = ['mages', 'projectiles', 'zones', 'lingering', 'blocks'].map((k) => st[k]);
+  const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+  const placed = (v: unknown): boolean => obj(v) && Number.isFinite(v.x) && Number.isFinite(v.y);
   return Array.isArray(st.mages) && st.mages.length === 2 && lists.every((l) => Array.isArray(l) && l.length < 1000)
+    && st.mages.every(placed) && r.events.every((e) => obj(e) && typeof e.type === 'string')
     && typeof st.phase === 'string' && typeof st.tick === 'number' && Array.isArray(st.wins)
     && Number.isInteger(st.arena) && (st.arena as number) >= 0 && (st.arena as number) < ARENAS.length;
 }
@@ -32,10 +35,11 @@ export function serverUrl(configured: string | undefined, page: { protocol: stri
   return `${page.protocol === 'https:' ? 'wss' : 'ws'}://${page.hostname}:${DEFAULT_SERVER_PORT}`;
 }
 
-/** A refusal of the server, or `unreachable` when no answer came; `message` is plain Russian for the player. */
+/** A refusal of the server, `unreachable` when no answer came, `unknown` for an answer the client does not know;
+ * `message` is plain Russian for the player. */
 export class RoomRefused extends Error {
-  readonly error: Refusal | 'unreachable';
-  constructor(error: Refusal | 'unreachable', message: string) {
+  readonly error: Refusal | 'unreachable' | 'unknown';
+  constructor(error: Refusal | 'unreachable' | 'unknown', message: string) {
     super(message);
     this.name = 'RoomRefused';
     this.error = error;
@@ -62,11 +66,12 @@ export interface Session {
   close(): void;
 }
 
-/** `timeoutMs`: how long to wait for the seat, 10 000 by default. */
-export interface ConnectOptions { timeoutMs?: number }
+/** `timeoutMs`: how long to wait for the seat, 10 000 by default. `staleMs`: silence in a fight after which the
+ * connection counts as lost (a half-open socket never fires close), 3 000 by default; snapshots come 30 times a second. */
+export interface ConnectOptions { timeoutMs?: number; staleMs?: number }
 
 const UNREACHABLE = 'Сервер комнат недоступен';
-const LOST = 'Связь с сервером потеряна';
+export const LOST = 'Связь с сервером потеряна';
 const REFUSALS: readonly unknown[] = ['not-found', 'full', 'bad-build', 'bad-arena', 'bad-version', 'busy', 'expired'] satisfies Refusal[];
 const STATUSES: readonly unknown[] = ['waiting', 'fight', 'over'] satisfies Left['status'][];
 const isSeat = (v: unknown): v is Seat => v === 0 || v === 1;
@@ -99,6 +104,14 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
     let leftCb: ((left: Left) => void) | null = null;
     let closeCb: ((reason: string) => void) | null = null;
     let lostReason: string | null = null; // replayed to an `onClose` registered after the drop
+    let fighting = false; // snapshots are flowing; the waiting room is silent by design
+    let heard = 0; // performance.now() of the last message
+    let warned = false;
+    let watch: ReturnType<typeof setInterval> | undefined;
+    const warnOnce = (what: string, m: unknown): void => {
+      if (!warned) console.warn('Glyph: dropped a server message:', what, m);
+      warned = true;
+    };
     const fail = (e: RoomRefused): void => {
       if (seated || closed) return;
       closed = true;
@@ -109,6 +122,7 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
     const drop = (reason: string): void => {
       if (closed) return;
       closed = true;
+      clearInterval(watch);
       lostReason = reason;
       ws.close();
       closeCb?.(reason);
@@ -123,14 +137,28 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
     });
     ws.addEventListener('message', (e) => {
       const m = parse(e.data);
-      if (m === null || closed) return;
+      if (closed) return;
+      heard = performance.now();
+      if (m === null) { warnOnce('not JSON of an object', e.data); return; }
       const text = typeof m.message === 'string' && m.message ? m.message : 'Сервер отказал';
       if (!seated) {
         // An unknown refusal code still rejects with the server's text, under the neutral `unreachable`.
-        if (m.t === 'refused') fail(new RoomRefused(isRefusal(m.error) ? m.error : 'unreachable', text));
-        if (m.t !== 'seat' || typeof m.code !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(m.code) || !isSeat(m.seat)) return;
+        if (m.t === 'refused') fail(new RoomRefused(isRefusal(m.error) ? m.error : 'unknown', text));
+        if (m.t !== 'seat') return;
+        if (typeof m.code !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(m.code) || !isSeat(m.seat)) {
+          console.warn('Glyph: the room server sent a bad seat', m);
+          fail(new RoomRefused('unknown', 'Сервер ответил непонятно'));
+          return;
+        }
         seated = true;
         clearTimeout(timer);
+        const staleMs = options.staleMs ?? 3000;
+        watch = setInterval(() => {
+          if (fighting && performance.now() - heard > staleMs) {
+            console.warn('Glyph: no snapshot from the room server for', staleMs, 'ms');
+            drop(LOST);
+          }
+        }, Math.min(1000, staleMs / 2));
         seat = m.seat;
         resolve({
           code: m.code,
@@ -145,15 +173,19 @@ function open(url: string, hello: ClientMessage, options: ConnectOptions): Promi
           onSnap: (cb) => { snapCb = cb; },
           onLeft: (cb) => { leftCb = cb; },
           onClose: (cb) => { closeCb = cb; if (lostReason !== null) cb(lostReason); },
-          close: () => { if (closed) return; closed = true; ws.close(); },
+          close: () => { if (closed) return; closed = true; clearInterval(watch); ws.close(); },
         });
         return;
       }
-      if (isSnapshot(m)) snapCb?.({ state: m.state, events: m.events, ack: cleanSeq(m.ack) });
-      else if (m.t === 'left' && isSeat(m.seat) && isStatus(m.status)) {
-        seat = m.seat;
+      if (isSnapshot(m)) {
+        fighting = true;
+        snapCb?.({ state: m.state, events: m.events, ack: cleanSeq(m.ack) });
+      } else if (m.t === 'left' && isSeat(m.seat) && isStatus(m.status)) {
+        // The server renumbers only when the room goes back to waiting (a leave in the first intro).
+        if (m.status === 'waiting') { seat = m.seat; fighting = false; }
         leftCb?.({ seat, status: m.status });
       } else if (m.t === 'refused') drop(text); // any refusal after the seat ends the session; the server sends only `expired`
+      else warnOnce(String(m.t), m);
     });
   });
 }

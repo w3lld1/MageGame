@@ -11,7 +11,7 @@ import { blend, positions } from './interp.ts';
 import { GRID, Grid } from './grid.ts';
 import { Keys } from './input.ts';
 import { ARENAS } from '../rules/arena.ts';
-import { RoomRefused, createRoom, joinRoom, serverUrl, type Session, type Snapshot } from './net.ts';
+import { LOST, RoomRefused, createRoom, joinRoom, serverUrl, type Session, type Snapshot } from './net.ts';
 import { cleanBuild } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
 import { PALETTES, Scene } from './scene.ts';
@@ -280,7 +280,7 @@ function follow(session: Session): void {
     sound.play(events);
   };
   session.onLeft(({ status }) => { if (status === 'waiting') showOpponentLeft(session); });
-  session.onClose((reason) => showMessage('Связь с сервером потеряна', reason === 'Связь с сервером потеряна' ? 'Сервер закрыл комнату или сеть пропала.' : reason));
+  session.onClose((reason) => showMessage('Связь с сервером потеряна', reason === LOST ? 'Сервер закрыл комнату или сеть пропала.' : reason));
 }
 
 /** The opponent left in the intro: the room waits under the same link, and its next snapshot starts a new fight. */
@@ -330,7 +330,8 @@ function showOnline(): void {
     try { await navigator.clipboard.writeText(roomUrl(session.code)); status.textContent = 'Ссылка скопирована. Жду соперника…'; }
     catch { status.textContent = 'Скопируй ссылку вручную.'; }
   });
-  overlay.querySelector('#back')?.addEventListener('click', () => { cancelled = true; session?.close(); showMenu(); });
+  leaveRoom = () => { leaveRoom = null; cancelled = true; session?.close(); showMenu(); }; // Esc as on the waiting screen
+  overlay.querySelector('#back')?.addEventListener('click', leaveRoom);
   createRoom(SERVER, pickBuild(prefs.p1), chooseArena())
     .then((s) => {
       session = s;
@@ -367,7 +368,10 @@ function showAfterMatch(b: Battle): void {
     </div>`;
   overlay.querySelector('#again')?.addEventListener('click', () => rematch(b));
   if (b.net) overlay.querySelector('#again')?.replaceWith(Object.assign(document.createElement('p'), { textContent: 'Для нового боя создай новую комнату.' }));
-  overlay.querySelector('#change')?.addEventListener('click', showMenu);
+  overlay.querySelector('#change')?.addEventListener('click', () => {
+    if (b.net) b.net.session.close(); // a later drop of the finished room must not replace the menu
+    showMenu();
+  });
   overlay.querySelector('#report')?.addEventListener('click', async () => {
     const out = overlay.querySelector('#reported');
     let text = '';
