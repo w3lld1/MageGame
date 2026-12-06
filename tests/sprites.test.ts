@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CELL_WU, MAGE_BOX } from '../src/client/camera.ts';
 import { poseOf, stepLanding } from '../src/client/scene.ts';
 import { HAND, SPRITE_H, SPRITE_W, mageFrame, mirror, type Pose } from '../src/client/sprites.ts';
+import { FORMS, type Form } from '../src/rules/data.ts';
 import { createGame } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
 
@@ -38,6 +39,24 @@ describe('mage sprite', () => {
         expect(Math.max(...boot, ...rows('glow').filter((y) => y >= SPRITE_H - 2)), `${pose} ${f}: feet`).toBe(SPRITE_H - 1);
       }
     }
+  });
+});
+
+describe('mage animation frames', () => {
+  const key = (pose: Pose, frame: number, form?: Form) =>
+    mageFrame({ pose, frame, blink: false, form }).map((row) => row.map((c) => c?.ch ?? ' ').join('')).join('\n');
+  it('death has 8 different frames, then stops on the last one', () => {
+    const dead = Array.from({ length: 12 }, (_, f) => key('dead', f));
+    expect(new Set(dead.slice(0, 8)).size).toBe(8);
+    for (const f of [9, 10, 11]) expect(dead[f]).toBe(dead[8]);
+  });
+  it('each form casts with its own 4-phase animation, different from the others', () => {
+    const sets = FORMS.map((form) => Array.from({ length: 4 }, (_, f) => key('cast', f, form)).join('|'));
+    for (const form of FORMS) expect(new Set(Array.from({ length: 4 }, (_, f) => key('cast', f, form))).size, form).toBe(4);
+    expect(new Set(sets).size).toBe(FORMS.length);
+  });
+  it('every form keeps the front hand where the staff starts', () => {
+    for (const form of FORMS) expect(mageFrame({ pose: 'cast', frame: 0, blink: false, form })[HAND.row][HAND.col]?.role, form).toBe('skin');
   });
 });
 
