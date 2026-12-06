@@ -141,9 +141,15 @@ export class Scene {
     this.view = view;
     if (view.cols !== this.grid.cols || view.rows !== this.grid.rows) this.grid = new Cells(view.cols, view.rows);
     const g = this.grid;
+    const hudCellW = screen.w / HUD_COLS;
+    const hudCellH = hudCellW * CELL_ASPECT;
+    // A zero-size window (a collapsed iframe) gives an empty HUD instead of an invalid array length.
+    const hudRows = hudCellW > 0 ? Math.max(0, Math.floor(screen.h / hudCellH)) : 0;
+    if (hudRows !== this.hudCells.rows) this.hudCells = new Cells(HUD_COLS, hudRows);
     this.t += dt;
     this.dt = dt;
     g.clear();
+    this.hudCells.clear();
     this.background(s);
     this.lingering(s);
     this.zones(s);
@@ -160,16 +166,18 @@ export class Scene {
       if (p.ch) g.put(this.cx(p.x), this.cy(p.y), p.ch, color);
       else g.addLight(this.cx(p.x), this.cy(p.y), p.heat * k, color);
     }
-    for (const t of this.fx.texts) g.text(Math.round(this.cx(t.x) - t.text.length / 2), Math.round(this.cy(t.y)), t.text, t.color);
+    for (const t of this.fx.texts) {
+      const col = this.cx(t.x);
+      const row = this.cy(t.y);
+      // The world layer is strict ASCII: a Russian text goes to the HUD layer at the same point of the screen.
+      if (/^[\x20-\x7e]*$/.test(t.text)) g.text(Math.round(col - t.text.length / 2), Math.round(row), t.text, t.color);
+      else if (hudCellW > 0) this.hudCells.text(Math.round((col * view.cellW) / hudCellW - t.text.length / 2), Math.round((row * view.cellH) / hudCellH), t.text, t.color);
+    }
     s.mages.forEach((m, i) => { if (showAim[i] && m.hp > 0 && s.phase === 'fight') this.crosshair(m, palettes[i]); });
     this.hud(s, labels, palettes);
     this.banner(s, labels);
     if (paused) this.box(['ПАУЗА', 'P — продолжить   Esc — меню']);
     g.resolve();
-    const hudCellW = screen.w / HUD_COLS;
-    // A zero-size window (a collapsed iframe) gives an empty HUD instead of an invalid array length.
-    const hudRows = hudCellW > 0 ? Math.max(0, Math.floor(screen.h / (hudCellW * CELL_ASPECT))) : 0;
-    if (hudRows !== this.hudCells.rows) this.hudCells = new Cells(HUD_COLS, hudRows);
     const sh = this.fx.shake;
     const shake = { x: sh ? (this.rand() - 0.5) * sh : 0, y: sh ? (this.rand() - 0.5) * sh * 0.5 : 0 };
     return { view, world: g, hud: this.hudCells, hudCellW, shake };
@@ -440,7 +448,7 @@ export class Scene {
       s += on ? '|' : '.';
     }
     const txt = rtl ? `[${s}] ${label}` : `${label} [${s}]`;
-    const g = this.grid;
+    const g = this.hudCells;
     for (let i = 0; i < txt.length; i++) {
       const ch = txt[i];
       const inBar = rtl ? i > 0 && i <= w : i > label.length + 1 && i <= label.length + 1 + w;
@@ -449,7 +457,7 @@ export class Scene {
   }
 
   private hud(s: State, labels: [string, string], pals: [Palette, Palette]): void {
-    const g = this.grid;
+    const g = this.hudCells;
     s.mages.forEach((m, i) => {
       const rtl = i === 1;
       const x = rtl ? g.cols - 2 - 45 : 2;
@@ -462,7 +470,7 @@ export class Scene {
       const pips = 'o'.repeat(m.dashCharges) + '.'.repeat(Math.max(0, (m.build.movement === 'dash3' ? 3 : 2) - m.dashCharges));
       const dashTxt = `РЫВОК ${pips}`;
       g.text(rtl ? g.cols - 2 - dashTxt.length : 2, 5, dashTxt, '#c0c8d8');
-      // Spell slots.
+      // Spell slots, two rows of two: a side of the HUD stays within 58 columns.
       const keys = i === 1 && this.p2Keyboard ? [',', '.', '/', "'"] : ['ЛКМ', 'ПКМ', 'Q', 'E'];
       m.build.spells.forEach((sp, k) => {
         const cd = m.cooldowns[k];
@@ -471,8 +479,8 @@ export class Scene {
         const short = `${keys[k]}:${NAMES.form[sp.form]}`;
         const el = ELEMENT_COLOR[sp.element];
         const tag = cd > 0 ? `${short} ${cd.toFixed(1)}` : short;
-        const sx = rtl ? g.cols - 2 - (4 - k) * 18 : 2 + k * 18;
-        g.text(sx, 6, tag.padEnd(17).slice(0, 17), ready ? el[1] : el[4]);
+        const sx = rtl ? g.cols - 2 - (2 - (k % 2)) * 18 : 2 + (k % 2) * 18;
+        g.text(sx, 6 + Math.floor(k / 2), tag.padEnd(17).slice(0, 17), ready ? el[1] : el[4]);
       });
     });
     const left = Math.max(0, ROUND.length - s.time);
@@ -500,7 +508,7 @@ export class Scene {
   }
 
   private box([text, sub]: string[]): void {
-    const g = this.grid;
+    const g = this.hudCells;
     const w = Math.max(text.length, sub.length) + 8;
     const x0 = Math.round(g.cols / 2 - w / 2);
     const y0 = Math.round(g.rows * 0.4);

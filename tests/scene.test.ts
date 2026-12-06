@@ -22,4 +22,27 @@ describe('Scene.draw', () => {
     expect(f.hud.rows).toBe(0);
     expect(f.hud.cols).toBe(HUD_COLS);
   });
+
+  it('puts the Russian HUD in the hud layer and keeps the world layer ASCII', () => {
+    const f = draw(new Scene(new Fx()), 1920, 1080);
+    expect(f.world.ch.every((ch) => /^[\x20-\x7e]$/.test(ch))).toBe(true);
+    expect(f.hud.ch.join('')).toContain('ЖИЗНЬ');
+  });
+
+  it('moves a Russian float text of the effects to the hud layer', () => {
+    const fx = new Fx();
+    const s = createGame([PRESETS[0], PRESETS[1]], 0);
+    fx.texts.push({ x: 120, y: 60, text: 'ОТРАЖЕНО', color: '#fff', t: 1 });
+    const f = new Scene(fx).draw(s, 1 / 60, { w: 1920, h: 1080 }, ['A', 'B'], [PALETTES[0], PALETTES[1]]);
+    expect(f.world.ch.join('')).not.toContain('О');
+    expect(f.hud.ch.join('')).toContain('ОТРАЖЕНО');
+  });
+
+  it('clears the hud layer between frames', () => {
+    const scene = new Scene(new Fx());
+    draw(scene, 1920, 1080);
+    const f = scene.draw(createGame([PRESETS[0], PRESETS[1]], 0), 1 / 60, { w: 1920, h: 1080 }, ['A', 'B'], [PALETTES[0], PALETTES[1]], [true, true], true);
+    expect(f.hud.ch.join('')).toContain('ПАУЗА');
+    expect(draw(scene, 1920, 1080).hud.ch.join('')).not.toContain('ПАУЗА');
+  });
 });
