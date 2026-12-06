@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m3",
   "head": "a9d390e3130bd863ee281992143726df555f2f53eada1d41851a2c46a0ec7dfd",
-  "next": 4,
+  "next": 5,
   "builds": 0,
-  "active": null,
+  "active": {
+    "n": 4,
+    "id": "m3-predict-seat",
+    "kind": "build",
+    "branch": "slice/m3-4",
+    "base": "a9d390e3130bd863ee281992143726df555f2f53eada1d41851a2c46a0ec7dfd",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m3-client": "proposed"
   },
