@@ -11,15 +11,19 @@
 //
 // Actions: start (send a worker the slice; `note` is what the last try of it ended with), wait (the worker is
 // running), judge (run judge.mjs on base..head), advance (a keep was recorded but the branch push did not finish:
-// `record advance`), split (cut a slice that was discarded twice into smaller ones), ask (the owner must approve a
+// `record advance`), split (cut a slice that was discarded twice into smaller ones), adopt (main was merged into
+// auto/<tag> cleanly: `record adopt`), ask (the owner must approve a
 // milestone or decide on a blocked slice), idle, pause (with the reason). Any other action carries an `ask` field
 // too while the owner owes an answer, so the question reaches him while the loop goes on with what it can.
 // Events: add --id --kind --milestone [--before <id>] | approve --milestone | started --n | submitted --head |
-// verdict --report | park --note (the iteration stops: a question for the owner, a missing package, a slice too
+// verdict --report | park --note [--n] (the iteration stops: a question for the owner, a missing package, a slice too
 // large) | advance | split --id --into a,b (a slice discarded twice, or a parked one) | unblock --id [--note] |
-// drop --id | pause --reason | resume | adopt (the owner accepts what someone else pushed to the loop's branches).
+// drop --id | pause --reason | resume | adopt (the owner accepts what someone else pushed to the loop's branches;
+// `adopt --to <sha>` is the loop's own, after the action `adopt`, and accepts only a clean merge of main).
 // A milestone's slices wait for `approve`, except its `prd` slice, which writes the milestone the owner then reads;
 // a kept `prd` slice takes the approval back: a changed milestone needs a new yes.
+// With `decisions: loop` in the policy no milestone waits for `approve`, a discarded piece is split once more, and a
+// clean merge of main into auto/<tag> prints `adopt` instead of a pause.
 //
 // Branches on the remote: auto/<tag> is the integration branch, moved only here, on a keep, to the judged commit;
 // slice/<tag>-<n> is one iteration's branch; auto-state/<tag> holds state.json and results.tsv, one commit per
@@ -36,11 +40,13 @@ const JOURNAL = 'n\tkind\tid\tverdict\tbase\thead\tgreen\tnote\n';
 const IDENT = { GIT_AUTHOR_NAME: 'auto-loop', GIT_AUTHOR_EMAIL: 'auto-loop@localhost', GIT_COMMITTER_NAME: 'auto-loop', GIT_COMMITTER_EMAIL: 'auto-loop@localhost' };
 /** A slice that still has work in it. */
 const open = (i) => ['pending', 'blocked', 'needs_split'].includes(i.status);
+/** With `decisions: loop` no milestone waits for the owner's yes. */
+const isApproved = (state, policy) => (i) => policy.decisions === 'loop' || state.milestones[i.milestone] === 'approved';
 
 /** The next action for this state: a pure function, so `tick` is safe to repeat. `trunk` is auto/<tag> on the remote. */
-export function next(state, policy, trunk) {
-  const action = step(state, policy, trunk);
-  const approved = (i) => state.milestones[i.milestone] === 'approved';
+export function next(state, policy, trunk, mainMerge = false) {
+  const action = step(state, policy, trunk, mainMerge);
+  const approved = isApproved(state, policy);
   // A milestone goes to the owner once its text exists: not while a `prd` slice of it is still to be kept.
   const drafted = new Set(state.queue.filter((i) => i.kind === 'prd' && open(i)).map((i) => i.milestone));
   const blocked = state.queue.filter((i) => i.status === 'blocked').map((i) => i.id);
@@ -50,7 +56,7 @@ export function next(state, policy, trunk) {
   return action.action === 'idle' ? { action: 'ask', blocked, unapproved } : action.action === 'pause' ? action : { ...action, ask: { blocked, unapproved } };
 }
 
-function step(state, policy, trunk) {
+function step(state, policy, trunk, mainMerge) {
   const pause = (reason) => ({ action: 'pause', reason });
   if (policy.mode !== 'gated') return pause(`mode «${policy.mode}» is not built yet: this loop runs gated only`);
   if (!policy.commands.acceptance) return pause('commands.acceptance is empty in .claude/auto.json on main: the judge has nothing to run');
@@ -58,13 +64,15 @@ function step(state, policy, trunk) {
   const a = state.active;
   const moved = pause(`auto/${state.tag} is at ${trunk}, the loop left it at ${state.head}: someone else moved it. On the owner's yes, \`record adopt\` takes the new head`);
   if (a?.status === 'kept') return trunk === state.head || trunk === a.head ? { action: 'advance', n: a.n, id: a.id, to: a.head } : moved;
-  if (trunk !== state.head) return moved;
+  // Main is the owner's already: with `decisions: loop` its clean merge into the branch needs no second yes.
+  // A running iteration is abandoned by it and starts again from the new head (`record adopt`).
+  if (trunk !== state.head) return mainMerge && policy.decisions === 'loop' ? { action: 'adopt', to: trunk, ...(a && { abandons: a.n }) } : moved;
   if (a) return { action: a.status === 'started' ? 'wait' : 'judge', n: a.n, id: a.id, kind: a.kind, branch: a.branch, base: a.base, ...(a.head && { head: a.head }) };
   const cap = policy.limits.maxIterations;
   if (cap > 0 && state.next > cap) return pause(`limits.maxIterations: ${cap} iterations are used up`);
   const split = state.queue.find((i) => i.status === 'needs_split');
   if (split) return { action: 'split', id: split.id, kind: split.kind, milestone: split.milestone };
-  const approved = (i) => state.milestones[i.milestone] === 'approved';
+  const approved = isApproved(state, policy);
   const item = state.queue.find((i) => i.status === 'pending' && (i.kind === 'prd' || approved(i)));
   if (item) return { action: 'start', n: state.next, id: item.id, kind: item.kind, milestone: item.milestone, branch: `slice/${state.tag}-${state.next}`, base: state.head, ...(item.note && { note: item.note }) };
   return { action: 'idle' };
@@ -135,9 +143,12 @@ export function apply(state, policy, event, o, trunk) {
       const it = item(a.id);
       it.discards += 1;
       it.note = r.reasons.join('; ');
-      // A slice gets discardsBeforeSplit tries; its pieces get one each: the third discard in the line blocks it.
+      // A slice gets discardsBeforeSplit tries; its pieces get one each. A piece is blocked for the owner, or with
+      // `decisions: loop` cut once more and only a piece of a piece is blocked.
+      const depth = (i) => (i.parent ? 1 + depth(item(i.parent)) : 0);
+      const cuts = policy.decisions === 'loop' ? 2 : 1;
       if (a.kind === 'simplify') it.status = 'skipped';
-      else if (it.discards >= (it.parent ? 1 : policy.limits.discardsBeforeSplit)) it.status = it.parent ? 'blocked' : 'needs_split';
+      else if (it.discards >= (it.parent ? 1 : policy.limits.discardsBeforeSplit)) it.status = depth(it) < cuts ? 'needs_split' : 'blocked';
       row('discard', r);
       s.active = null;
     } else if (r.verdict === 'infra_error') {
@@ -150,6 +161,8 @@ export function apply(state, policy, event, o, trunk) {
   } else if (event === 'park') {
     need('note');
     if (!['started', 'submitted'].includes(s.active?.status)) fail('no running iteration to park');
+    // A worker of an iteration that an adopt abandoned must not park the one that replaced it.
+    if (o.n !== undefined && s.active.n !== Number(o.n)) fail(`iteration ${o.n} is not running: ${s.active.n} is`);
     Object.assign(item(s.active.id), { status: 'blocked', parked: true, note: o.note });
     row('parked', { reasons: [o.note] });
     s.active = null;
@@ -241,6 +254,43 @@ function connect({ repo = '.', remote = 'origin', policy: main = 'main', tag }) 
   return { repo, remote, tag, refs, fetch, policy, read, write, advance, accept, stranger };
 }
 
+/**
+ * True when `trunk` holds nothing but main: a merge of `head` with a commit on main's first-parent line whose tree is
+ * exactly what git merges, or a fast-forward from `head` to such a commit. False when it holds anything else; a git
+ * that fails for another reason (needs 2.38+ for `merge-tree --write-tree`) throws, and the caller pauses with it.
+ */
+function mainMerge(repo, head, trunk, main) {
+  const env = { GIT_NO_REPLACE_OBJECTS: '1' }; // a replace ref in this clone must not make a commit look like main's
+  const run = (args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 1 << 30, env: { ...process.env, ...env } });
+  const yes = (args) => {
+    const r = run(args);
+    if (r.status === 0 || r.status === 1) return r.status === 0;
+    throw new Error(`could not check whether auto/<tag> is a merge of main: git ${args[0]}: ${(r.stderr ?? '').trim() || r.error?.message || 'killed'}`);
+  };
+  const line = new Set(git(repo, ['rev-list', '--first-parent', main], { env }).split('\n'));
+  if (line.has(trunk) && yes(['merge-base', '--is-ancestor', head, trunk])) return true;
+  const [, first, second, extra] = git(repo, ['rev-list', '--parents', '-n', '1', trunk], { env }).trim().split(' ');
+  if (first !== head || !second || extra || !line.has(second)) return false;
+  const merged = run(['merge-tree', '--write-tree', first, second]);
+  if (merged.status === 1) return false; // a conflict: whatever resolved it is not main's
+  if (merged.status !== 0) throw new Error(`could not check whether auto/<tag> is a merge of main: git merge-tree: ${(merged.stderr ?? '').trim() || merged.error?.message || 'killed'}`);
+  return merged.stdout.split('\n')[0] === git(repo, ['rev-parse', `${trunk}^{tree}`], { env }).trim();
+}
+
+/** `mainMerge` for this loop's state, only where it matters: `decisions: loop` and a branch that moved. */
+const mergedMain = (loop, state, policy, at) => policy.decisions === 'loop' && !state.paused && state.active?.status !== 'kept' && !!at.trunk && at.trunk !== state.head && mainMerge(loop.repo, state.head, at.trunk, at.main);
+
+/** The next action, for `tick` and after `record`: a merge that cannot be checked pauses the loop with git's error. */
+function nextAction(loop, state, policy, at) {
+  let merged;
+  try {
+    merged = mergedMain(loop, state, policy, at);
+  } catch (err) {
+    return { action: 'pause', reason: err.message };
+  }
+  return next(state, policy, at.trunk, merged);
+}
+
 function init(o) {
   const loop = connect(o);
   const at = loop.fetch();
@@ -264,7 +314,8 @@ function tick(o) {
   } catch (err) {
     return { action: 'pause', reason: `policy: ${err.message}` };
   }
-  const action = next(loop.read(at.state).state, policy, at.trunk);
+  const state = loop.read(at.state).state;
+  const action = nextAction(loop, state, policy, at);
   if (action.action === 'judge') loop.fetch(`refs/heads/${action.branch}`); // the judged commit, when another clone recorded `submitted`
   return action;
 }
@@ -274,11 +325,21 @@ function record(event, o) {
   if (o.report) o.report = JSON.parse(readFileSync(o.report, 'utf8'));
   let at = loop.fetch();
   if (!at.state) fail(`no loop «${loop.tag}»: run init first`);
-  const foreign = event === 'adopt' ? null : loop.stranger(at.state);
+  // The owner's bare `adopt` also accepts a foreign state commit. The loop's own `adopt --to <sha>` (decisions: loop)
+  // trusts nothing: the state must be this clone's, and the branch still the clean merge of main that tick saw.
+  const owner = event === 'adopt' && o.to === undefined;
+  const foreign = owner ? null : loop.stranger(at.state);
   if (foreign) fail(foreign);
-  if (event === 'adopt') loop.accept(at.state);
+  if (owner) loop.accept(at.state);
   const policy = loop.policy(at.main);
   let { state, journal } = loop.read(at.state);
+  if (event === 'adopt' && !owner) {
+    if (policy.decisions !== 'loop') fail('adopt --to: only with decisions «loop»; otherwise the owner adopts with a bare `record adopt`');
+    if (at.trunk !== o.to) fail(`auto/${loop.tag} is at ${at.trunk}, not at ${o.to}: run tick again`);
+    // Only what tick prints now: not past a pause or a kept iteration, and only a clean merge of main. Said twice is done.
+    const want = nextAction(loop, state, policy, at);
+    if (o.to !== state.head && (want.action !== 'adopt' || want.to !== o.to)) fail(`adopt --to ${o.to}: the next action is ${JSON.stringify(want)}`);
+  }
   if (event === 'submitted' && state.active) {
     const branch = `refs/heads/${state.active.branch}`;
     const head = loop.fetch(branch).heads[branch] ?? fail(`no branch ${state.active.branch} on ${loop.remote}`);
@@ -306,7 +367,7 @@ function record(event, o) {
     at = { ...at, trunk: state.active.head };
     save(apply(state, policy, 'advance', o, at.trunk), `keep ${state.active.id}`);
   }
-  return next(state, policy, at.trunk);
+  return nextAction(loop, state, policy, at);
 }
 
 function status(o) {

@@ -26,6 +26,7 @@ export function options(args) {
 
 const DEFAULTS = {
   mode: 'gated',
+  decisions: 'owner',
   deploy: 'manual',
   commands: { install: '', build: '', unit: '', lint: '', acceptance: '' },
   acceptanceDir: 'tests/acceptance/',
@@ -62,6 +63,7 @@ export function parsePolicy(text) {
   only(policy.commands, Object.keys(DEFAULTS.commands), 'commands: ');
   only(policy.limits, Object.keys(DEFAULTS.limits), 'limits: ');
   if (!['gated', 'auto'].includes(policy.mode)) throw new Error('mode: gated or auto');
+  if (!['owner', 'loop'].includes(policy.decisions)) throw new Error('decisions: owner or loop');
   if (!['manual', 'auto'].includes(policy.deploy)) throw new Error('deploy: manual or auto');
   for (const [name, cmd] of [...Object.entries(policy.commands), ['postDeployCheck', policy.postDeployCheck]]) {
     if (typeof cmd !== 'string') throw new Error(`${name}: a command line or an empty string`);
