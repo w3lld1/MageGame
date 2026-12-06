@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CELL_WU, MAGE_BOX } from '../src/client/camera.ts';
-import { poseOf, stepLanding } from '../src/client/scene.ts';
+import { castFormOf, poseOf, stepLanding } from '../src/client/scene.ts';
 import { HAND, SPRITE_H, SPRITE_W, mageFrame, mirror, type Pose } from '../src/client/sprites.ts';
 import { FORMS, type Form } from '../src/rules/data.ts';
 import { createGame } from '../src/rules/sim.ts';
@@ -74,6 +74,16 @@ describe('mage pose', () => {
     m.grounded = true; m.vx = 0; m.castFlash = 9;
     return m;
   };
+  it('casts with the form being charged, else the last one cast', () => {
+    const m = mage();
+    expect(castFormOf(m)).toBeUndefined();
+    m.lastCastForm = 'beam';
+    expect(castFormOf(m)).toBe('beam');
+    const slot = m.build.spells.findIndex((sp) => sp.form !== 'beam');
+    expect(slot).toBeGreaterThanOrEqual(0);
+    m.casting = { slot, t: 0, need: 1, max: 1, aimX: 0, aimY: 0 };
+    expect(castFormOf(m)).toBe(m.build.spells[slot].form);
+  });
   it('picks dash while dash invulnerability lasts, then the air or ground pose', () => {
     const m = mage();
     m.invulnT = 0.1; m.grounded = false; m.vy = -5;

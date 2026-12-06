@@ -1,6 +1,6 @@
 // Builds each frame of the game state as character cells: arena, lava, spells, mages, effects and the HUD.
 import { arenaOf } from '../rules/arena.ts';
-import { ARENA, BEAM, MAGE, ROUND, SHIELD, type Element } from '../rules/data.ts';
+import { ARENA, BEAM, MAGE, ROUND, SHIELD, type Element, type Form } from '../rules/data.ts';
 import { mageCenter, type Mage, type State } from '../rules/sim.ts';
 import { spellCost, NAMES } from '../rules/spell.ts';
 import { ELEMENT_COLOR, type Fx } from './fx.ts';
@@ -28,6 +28,11 @@ interface Anim {
   /** Time left of the landing squash, and whether the mage was in the air last frame. */
   landT: number;
   wasAir: boolean;
+}
+
+/** The form a mage's cast pose shows: the spell being charged, else the last one cast (a block raises no cast event). */
+export function castFormOf(m: Mage): Form | undefined {
+  return m.casting ? m.build.spells[m.casting.slot].form : m.lastCastForm ?? undefined;
 }
 
 /** Which pose a mage is drawn in. `landT` is the time left of the landing squash. */
@@ -390,7 +395,7 @@ export class Scene {
     }
     const pose = ghost >= 0 ? 'run' : poseOf(m, a.landT);
     const frameNo = pose === 'run' ? a.runPhase : pose === 'dead' ? a.deadT * 10 : this.t * 6;
-    let frame = mageFrame({ pose, frame: frameNo, blink: a.blinkT < 0 });
+    let frame = mageFrame({ pose, frame: frameNo, blink: a.blinkT < 0, form: castFormOf(m) });
     if (m.facing < 0) frame = mirror(frame);
     const left = Math.round(this.cx(x) - SPRITE_W / 2);
     const top = Math.round(this.cy(y)) - SPRITE_H;

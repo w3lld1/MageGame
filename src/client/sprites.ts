@@ -42,6 +42,22 @@ const TORSOS = {
   dash: ['__/|vv|\\  ', '(_/|=#|\\  '],
 };
 // Two rows of robe down to the boots, so the legs show under the hem with no gap.
+/**
+ * Cast overlay per spell form: the torso (the front hand stays at HAND, where the staff starts) and a glow of
+ * 4 phases (frame % 4) stamped from `at`, both facing right.
+ */
+const CASTS: Record<Form, { torso: string[]; at: { row: number; col: number }; glow: string[][] }> = {
+  // A push forward: a spark grows in front of the hand.
+  projectile: { torso: TORSOS.cast, at: { row: 4, col: 8 }, glow: [['. '], ['o '], ['o-'], ['*=']] },
+  // Both hands forward, the light pulses along them.
+  beam: { torso: ['  /|vv|\\__', '  (|=#|=__'], at: { row: 4, col: 8 }, glow: [['=-'], ['-='], ['=='], ['--']] },
+  // The free arm points down, dust rises under it.
+  zone: { torso: ['  /|vv|\\__', '  (|=#|\\  '], at: { row: 6, col: 8 }, glow: [[' .'], ['. '], ['..'], [':.']] },
+  // An open palm raises a wall in front.
+  block: { torso: ['  /|vv|\\__', '  (|=#|  |'], at: { row: 3, col: 9 }, glow: [['|', '|'], ['[', '['], ['#', '#'], ['H', 'H']] },
+  // Arms crossed over the chest, a ring flickers around the hand.
+  shield: { torso: ['  /|vv|\\__', '  (|X#|   '], at: { row: 4, col: 8 }, glow: [['()'], ['(o'], ['o)'], ['{}']] },
+};
 const SKIRTS = [
   ['  / || \\  ', ' /__||__\\ '],
   ['  / ||  \\ ', ' /__||___\\'],
@@ -80,7 +96,7 @@ export interface PoseParams {
   pose: Pose;
   frame: number; // animation frame counter (grows with time)
   blink: boolean;
-  /** Form of the spell being cast; no frame uses it yet. */
+  /** Form of the spell being cast: each form has its own cast animation; none gives the plain cast. */
   form?: Form;
 }
 
@@ -114,8 +130,10 @@ export function mageFrame(p: PoseParams): Frame {
   stamp(out, { rows: HAT_BODY, role: 'hat', special: { '*': 'accent', '.': 'accent' } }, 1 + bob);
   const head = p.pose === 'hurt' || p.pose === 'dead' ? HEADS.hurt : p.pose === 'cast' || p.pose === 'castUp' ? HEADS.cast : p.blink ? HEADS.blink : HEADS.normal;
   stamp(out, { rows: head, role: 'skin', special: { o: 'eye', O: 'eye', x: 'eye', '-': 'eye', v: 'beard', V: 'beard' } }, 3 + bob);
-  const torso = p.pose === 'cast' ? TORSOS.cast : p.pose === 'castUp' ? TORSOS.up : p.pose === 'hurt' ? TORSOS.hurt : p.pose === 'dash' ? TORSOS.dash : TORSOS.idle;
+  const cast = p.pose === 'cast' && p.form ? CASTS[p.form] : undefined;
+  const torso = cast ? cast.torso : p.pose === 'cast' ? TORSOS.cast : p.pose === 'castUp' ? TORSOS.up : p.pose === 'hurt' ? TORSOS.hurt : p.pose === 'dash' ? TORSOS.dash : TORSOS.idle;
   stamp(out, { rows: torso, role: 'robe', special: { v: 'beard', '=': 'trim', '#': 'accent', '(': 'skin', ')': 'skin', _: 'skin' } }, HAND.row + bob);
+  if (cast) stamp(out, { rows: cast.glow[f % 4], role: 'glow' }, cast.at.row + bob, cast.at.col);
   const skirt = SKIRTS[p.pose === 'run' ? Math.floor(f / 2) % 3 : p.pose === 'hover' || p.pose === 'dash' ? 2 : p.pose === 'jump' ? 3 : 0];
   stamp(out, { rows: bob ? [skirt[1]] : skirt, role: 'robe', special: { _: 'trim' } }, 7 + bob);
   let legs: string[];
