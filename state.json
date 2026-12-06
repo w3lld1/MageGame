@@ -10,9 +10,17 @@
     "kind": "build",
     "branch": "slice/m4-7",
     "base": "e64a8044be4de98ff479b95bd53c4191d0c810b0bf8cb0fb5ed7666ee1a414a7",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "186db87b69d87a75f035add90a2bfff5cb642fbc955ed9cc01ce825c7462e102"
+    "head": "186db87b69d87a75f035add90a2bfff5cb642fbc955ed9cc01ce825c7462e102",
+    "report": {
+      "scenarios": {
+        "passed": 59,
+        "total": 66,
+        "passedBefore": 57
+      },
+      "reasons": []
+    }
   },
   "milestones": {
     "m4-look": "proposed"
