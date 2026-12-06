@@ -10,8 +10,9 @@
     "kind": "spec",
     "branch": "slice/m3-2",
     "base": "9f86e2bce9fcfbc621c81424af1f383d789971987de9e8185a6068c2f7a52035",
-    "status": "started",
-    "infra": 0
+    "status": "submitted",
+    "infra": 0,
+    "head": "5a0ec895d85c491cb15e1329104f1949b13d5aa3607923da5508b93a3d8af052"
   },
   "milestones": {
     "m3-client": "proposed"
