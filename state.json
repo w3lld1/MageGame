@@ -50,6 +50,13 @@
       "id": "m4-look-scene",
       "kind": "build",
       "milestone": "m4-look"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m4-look-hud",
+      "kind": "build",
+      "milestone": "m4-look"
     }
   ],
   "paused": null
