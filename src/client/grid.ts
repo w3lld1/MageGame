@@ -1,13 +1,13 @@
 // Draws a frame of character cells on a canvas; glyphs are cached in an atlas so a full 240 x 70 frame costs a few
 // thousand drawImage calls.
 import type { Frame, View } from './scene.ts';
+import { CELL_ASPECT } from './camera.ts';
 
 const FONT = "'DejaVu Sans Mono', 'Cascadia Mono', Consolas, Menlo, 'Liberation Mono', monospace";
 /** The reference render grid (GDD, Screen and Graphics). The arena is mapped onto it. */
 export const GRID = { cols: 240, rows: 70 } as const;
 
-/** Character cell height / width. */
-export const CELL_ASPECT = 1.72;
+export { CELL_ASPECT };
 
 export class Grid {
   private canvas: HTMLCanvasElement;
