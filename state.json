@@ -29,6 +29,13 @@
       "id": "m2-server-plan",
       "kind": "plan",
       "milestone": "m2-server"
+    },
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m2-ws-deps",
+      "kind": "deps",
+      "milestone": "m2-server"
     }
   ],
   "paused": null
