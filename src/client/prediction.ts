@@ -5,7 +5,7 @@ import { NO_INPUT, step, type Input, type Mage, type State } from '../rules/sim.
 import type { Queued } from '../rules/clean.ts';
 import type { Seat } from '../server/room.ts';
 
-/** Over this many unconfirmed inputs (one second) the guest stops predicting and draws the host's view; the inputs
+/** Over this many unconfirmed inputs (one second) the player stops predicting and draws the authority's view; the inputs
  * still in flight are forgotten, and prediction starts again from the next snapshot. */
 export const MAX_UNACKED = 60;
 /** How fast a correction from a snapshot fades on screen, per second. */
@@ -18,10 +18,10 @@ const MAX_STEP_SLIDE = 10;
 export interface Prediction {
   /** The own seat: whose mage the local inputs move. */
   seat: Seat;
-  /** The number of the last input sent, and the inputs the host has not stepped yet. */
+  /** The number of the last input sent, and the inputs the authority has not stepped yet. */
   seq: number;
   unacked: Queued[];
-  /** The predicted state, or null while drawing the host's view. */
+  /** The predicted state, or null while drawing the authority's view. */
   state: State | null;
   /** The own mage's spot before the last local step, and the on-screen correction that fades out. */
   ownPrev: { x: number; y: number } | null;
@@ -49,7 +49,7 @@ export function predict(auth: State, unacked: Queued[], seat: Seat): State {
   return p;
 }
 
-/** Drops prediction when the rules cannot step the state (a broken snapshot): the host's view is drawn instead. */
+/** Drops prediction when the rules cannot step the state (a broken snapshot): the authority's view is drawn instead. */
 function guard(p: Prediction, run: () => void): void {
   try {
     run();
@@ -71,7 +71,7 @@ export function localInput(p: Prediction, input: Input, opponentIdle: Input): nu
   return seq;
 }
 
-/** A host snapshot: rebuilds the prediction from it. `drawn` is where the own mage is on screen now; the mage stays
+/** An authority snapshot: rebuilds the prediction from it. `drawn` is where the own mage is on screen now; the mage stays
  * there and the difference fades, so a correction is never a jump. */
 export function snapshot(p: Prediction, auth: State, ack: number, drawn: { x: number; y: number } | undefined): void {
   p.unacked = unconfirmed(p.unacked, ack);
@@ -90,7 +90,7 @@ export function fade(p: Prediction, dt: number): void {
 }
 
 /** The own mage as drawn at `t` (0..1) of the current local step: movement from the prediction, health, mana and
- * statuses from the host's mage `auth`. Undefined while there is no prediction. */
+ * statuses from the authority's mage `auth`. Undefined while there is no prediction. */
 export function ownMage(p: Prediction, auth: Mage | undefined, t: number): Mage | undefined {
   const pm = p.state?.mages[p.seat];
   if (!pm || !auth) return undefined;

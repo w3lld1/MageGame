@@ -34,6 +34,24 @@ describe('guest prediction state', () => {
     expect(own.hp).toBe(9);
     expect(own.x).toBeCloseTo(p.state!.mages[0].x, 9);
   });
+  it('in seat 0 a correction fades from where mage 0 is drawn and a step slides', () => {
+    const p = newPrediction(0);
+    const auth = fight();
+    const m = auth.mages[0];
+    snapshot(p, auth, 0, { x: m.x + 2, y: m.y });
+    expect(p.offset.x).toBeCloseTo(2, 9);
+    expect(p.offset.y).toBeCloseTo(0, 9);
+    snapshot(p, auth, 0, undefined);
+    for (let i = 0; i < 5; i++) localInput(p, { ...still(), mx: -1 }, still());
+    const before = p.state!.mages[0].x;
+    localInput(p, { ...still(), mx: -1 }, still());
+    const after = p.state!.mages[0].x;
+    expect(after).toBeLessThan(before);
+    expect(ownMage(p, m, 0)!.x).toBeCloseTo(before, 9);
+    const mid = ownMage(p, m, 0.5)!.x;
+    expect(mid).toBeLessThan(before);
+    expect(mid).toBeGreaterThan(after);
+  });
   it('a snapshot keeps the mage where it is drawn and lets the difference fade; a respawn-size jump does not fade', () => {
     const p = newPrediction();
     const auth = fight();
