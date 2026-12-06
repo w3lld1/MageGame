@@ -181,6 +181,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     ? undefined
     : setInterval(() => {
         const now = performance.now();
+        if (now - due > 5 * period) due = now - period; // after a stall drop the backlog, never burst thousands of ticks
         while (due <= now) {
           tickAll();
           due += period;
