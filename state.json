@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m2",
   "head": "cce6f5eab9d4a78c322b2695effd80ed589db793d2c8495992b13cebfaf85509",
-  "next": 4,
+  "next": 5,
   "builds": 0,
-  "active": null,
+  "active": {
+    "n": 4,
+    "id": "m2-ws-deps",
+    "kind": "deps",
+    "branch": "slice/m2-4",
+    "base": "cce6f5eab9d4a78c322b2695effd80ed589db793d2c8495992b13cebfaf85509",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m2-server": "approved"
   },
