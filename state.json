@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m4",
   "head": "abcb3663832ed98b396dae983d1bb0466998baf2f603a9f9c1f19ec645ce7f4d",
-  "next": 9,
+  "next": 10,
   "builds": 5,
-  "active": null,
+  "active": {
+    "n": 9,
+    "id": "m4-look-frames",
+    "kind": "build",
+    "branch": "slice/m4-9",
+    "base": "abcb3663832ed98b396dae983d1bb0466998baf2f603a9f9c1f19ec645ce7f4d",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m4-look": "proposed"
   },
