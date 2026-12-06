@@ -1,27 +1,10 @@
 {
   "version": 1,
   "tag": "m3",
-  "head": "f2061a8f0d7a1d8c2efc0069f8717ba282fcb05e4041d56fa49f75ca56a31ab9",
+  "head": "7524e48a0ae28b9ffa6c61e7b413dcd3433020f8a4784d22ef2b8799f1533dc4",
   "next": 7,
-  "builds": 2,
-  "active": {
-    "n": 6,
-    "id": "m3-client-online",
-    "kind": "build",
-    "branch": "slice/m3-6",
-    "base": "f2061a8f0d7a1d8c2efc0069f8717ba282fcb05e4041d56fa49f75ca56a31ab9",
-    "status": "kept",
-    "infra": 0,
-    "head": "7524e48a0ae28b9ffa6c61e7b413dcd3433020f8a4784d22ef2b8799f1533dc4",
-    "report": {
-      "scenarios": {
-        "passed": 47,
-        "total": 48,
-        "passedBefore": 46
-      },
-      "reasons": []
-    }
-  },
+  "builds": 3,
+  "active": null,
   "milestones": {
     "m3-client": "proposed"
   },
@@ -62,7 +45,7 @@
       "milestone": "m3-client"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m3-client-online",
       "kind": "build",
