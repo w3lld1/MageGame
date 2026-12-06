@@ -10,9 +10,17 @@
     "kind": "build",
     "branch": "slice/m3-5",
     "base": "37aa8df1dc703efd7b59469598c60d89fc14d7c908cedc1919d2857b225f1536",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "f2061a8f0d7a1d8c2efc0069f8717ba282fcb05e4041d56fa49f75ca56a31ab9"
+    "head": "f2061a8f0d7a1d8c2efc0069f8717ba282fcb05e4041d56fa49f75ca56a31ab9",
+    "report": {
+      "scenarios": {
+        "passed": 46,
+        "total": 48,
+        "passedBefore": 35
+      },
+      "reasons": []
+    }
   },
   "milestones": {
     "m3-client": "proposed"
