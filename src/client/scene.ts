@@ -63,6 +63,7 @@ export function stepLanding(a: Pick<Anim, 'landT' | 'wasAir'>, m: Mage, dt: numb
   a.wasAir = !m.grounded && m.hp > 0;
 }
 
+// shortcut: arena 0's sky for every arena; the m4-look-arenas slice gives each arena its own and must pass it on.
 export const BG = arenaLook(0).sky;
 
 /** Text the world layer may hold: it is strict ASCII, Russian goes to the HUD layer. */

@@ -24,22 +24,48 @@ describe('backdrop', () => {
     expect(depths.every((d) => d > 0 && d < 1)).toBe(true);
   });
 
-  it('shifts a layer by depth times the camera shift', () => {
-    const [, , near] = backdropLayers(0);
-    const a = new Cells(VIEW.cols, VIEW.rows);
-    const b = new Cells(VIEW.cols, VIEW.rows);
-    near.draw(a, VIEW, 0);
-    near.draw(b, { ...VIEW, x: VIEW.x + 10 * CELL_WU.x }, 0);
-    const s = Math.round(10 * near.depth);
-    for (let row = 0; row < VIEW.rows; row++) {
-      for (let col = 0; col + s < VIEW.cols; col++) expect(b.ch[row * VIEW.cols + col]).toBe(a.ch[row * VIEW.cols + col + s]);
+  it.each([
+    ['x', { x: 20 * CELL_WU.x, y: 0 }],
+    ['y', { x: 0, y: 20 * CELL_WU.y }],
+  ] as const)('shifts every layer by depth times a camera shift along %s', (axis, d) => {
+    for (const layer of backdropLayers(0)) {
+      const a = new Cells(VIEW.cols, VIEW.rows);
+      const b = new Cells(VIEW.cols, VIEW.rows);
+      layer.draw(a, VIEW, 0);
+      layer.draw(b, { ...VIEW, x: VIEW.x + d.x, y: VIEW.y + d.y }, 0);
+      // 20 * depth is a whole number of cells for every layer.
+      const s = Math.round(20 * layer.depth);
+      const [sx, sy] = axis === 'x' ? [s, 0] : [0, s];
+      for (let row = 0; row + sy < VIEW.rows; row++) {
+        for (let col = 0; col + sx < VIEW.cols; col++) {
+          expect(b.ch[row * VIEW.cols + col], `depth ${layer.depth}, cell ${col},${row}`).toBe(a.ch[(row + sy) * VIEW.cols + col + sx]);
+        }
+      }
     }
   });
 
-  it('twinkles only by character, never by place', () => {
-    const a = drawn(0, VIEW, 0).ch;
-    const b = drawn(0, VIEW, 1.7).ch;
-    expect(a.map((ch) => ch === ' ')).toEqual(b.map((ch) => ch === ' '));
+  it('twinkles only by swapping . and +, never by place or colour', () => {
+    const a = drawn(0, VIEW, 0);
+    const b = drawn(0, VIEW, 1.7);
+    const changed = a.ch.flatMap((ch, i) => (ch === b.ch[i] ? [] : [[ch, b.ch[i]].sort().join('')]));
+    expect(changed.length).toBeGreaterThan(0);
+    expect(new Set(changed)).toEqual(new Set(['+.']));
+    expect(a.fg).toEqual(b.fg);
+  });
+
+  it('makes nearer silhouettes hide the layers behind them', () => {
+    const [stars, , near] = backdropLayers(0);
+    const behind = new Cells(VIEW.cols, VIEW.rows);
+    stars.draw(behind, VIEW, 0);
+    const both = new Cells(VIEW.cols, VIEW.rows);
+    stars.draw(both, VIEW, 0);
+    near.draw(both, VIEW, 0);
+    const alone = new Cells(VIEW.cols, VIEW.rows);
+    near.draw(alone, VIEW, 0);
+    // The bottom row lies inside the ruins: there the stars are gone wherever the ruins leave a blank.
+    const row = VIEW.rows - 1;
+    for (let col = 0; col < VIEW.cols; col++) expect(both.ch[row * VIEW.cols + col]).toBe(alone.ch[row * VIEW.cols + col]);
+    expect(behind.ch.slice(row * VIEW.cols).some((ch) => ch !== ' ')).toBe(true);
   });
 
   it('reads an index that is not an arena as the first one', () => {

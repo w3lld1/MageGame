@@ -47,9 +47,12 @@ function hash(x: number, y: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** Calls `cell(col, row, gx, gy, bottom)` for every cell of the view; (gx, gy) is the layer's own cell and `bottom` is
- * the layer row that sits at the bottom of the view when the camera is down at the arena floor. */
-function layer(depth: number, cell: (cells: Cells, col: number, row: number, gx: number, gy: number, bottom: number, t: number) => void): BackdropLayer {
+type Column = (cells: Cells, col: number, gx: number, oy: number, bottom: number, t: number) => void;
+
+/** A layer drawn column by column; `gx` is the layer's own column and `oy` the layer row at the top of the view.
+ * `bottom` is the layer row that sits at the bottom of the view when the camera is down at the arena floor: it follows
+ * the view's height, so silhouettes stand on the floor at any zoom. */
+function layer(depth: number, column: Column): BackdropLayer {
   return {
     depth,
     draw(cells, view, t) {
@@ -57,44 +60,51 @@ function layer(depth: number, cell: (cells: Cells, col: number, row: number, gx:
       const ox = Math.round((view.x * depth) / CELL_WU.x);
       const oy = Math.round((view.y * depth) / CELL_WU.y);
       const bottom = Math.round((ARENA.h * depth) / CELL_WU.y + view.rows * (1 - depth));
-      for (let row = 0; row < cells.rows; row++) {
-        for (let col = 0; col < cells.cols; col++) cell(cells, col, row, ox + col, oy + row, bottom, t);
-      }
+      for (let col = 0; col < cells.cols; col++) column(cells, col, ox + col, oy, bottom, t);
     },
   };
 }
 
+/** Writes the cells of a silhouette whose top edge is layer row `top`: `ch(gy)` gives each character, '' for an empty
+ * one, which still hides the layers behind. */
+function fill(c: Cells, col: number, oy: number, top: number, ch: (gy: number) => string, color: string): void {
+  for (let row = Math.max(0, top - oy); row < c.rows; row++) c.put(col, row, ch(oy + row) || ' ', color);
+}
+
+const cache = new Map<number, BackdropLayer[]>();
+
 /** Background layers of an arena, far to near; platforms are not a layer (depth 1, drawn by the scene). */
 export function backdropLayers(arena: number): BackdropLayer[] {
-  const look = arenaLook(arena);
-  const [dim, bright, hills, ruins] = look.far;
-  const stars = layer(0.15, (c, col, row, gx, gy, _b, t) => {
-    const r = hash(gx, gy);
-    if (r >= 0.05) return;
-    const ch = r < 0.04 ? '.' : r < 0.045 ? '+' : '*';
+  const hit = cache.get(arena);
+  if (hit) return hit;
+  // far: two star colours, then mountains, then ruins.
+  const [dim, bright, hills, ruins] = arenaLook(arena).far;
+  const stars = layer(0.15, (c, col, gx, oy, _bottom, t) => {
     // Twinkling changes the character, never the place.
-    const tw = (Math.sin(t * 1.3 + gx * 0.7) + 1) / 2;
-    c.put(col, row, tw > 0.85 && ch === '.' ? '+' : ch, r < 0.025 ? dim : bright);
+    const twinkle = (Math.sin(t * 1.3 + gx * 0.7) + 1) / 2 > 0.85;
+    for (let row = 0; row < c.rows; row++) {
+      const r = hash(gx, oy + row);
+      if (r >= 0.05) continue;
+      const ch = r < 0.04 ? '.' : r < 0.045 ? '+' : '*';
+      c.put(col, row, twinkle && ch === '.' ? '+' : ch, r < 0.025 ? dim : bright);
+    }
   });
-  const mountains = layer(0.35, (c, col, row, gx, gy, bottom) => {
+  const mountains = layer(0.35, (c, col, gx, oy, bottom) => {
     const height = (x: number): number => Math.round(c.rows * (0.3 + 0.08 * Math.sin(x / 7) + 0.05 * Math.sin(x / 2.3)));
-    const top = bottom - height(gx);
-    if (gy < top) return;
-    if (gy === top) {
-      const l = height(gx - 1);
-      const r = height(gx + 1);
-      c.put(col, row, l < height(gx) && r < height(gx) ? '^' : l < r ? '\\' : '/', hills);
-    } else if (mod(gx * 7 + gy, 5) === 0) c.put(col, row, '.', hills);
-    else if (mod(gx + gy * 3, 11) === 0) c.put(col, row, ':', hills);
+    const h = height(gx);
+    const l = height(gx - 1);
+    const r = height(gx + 1);
+    const ridge = l < h && r < h ? '^' : l < r ? '/' : l > r ? '\\' : '_';
+    fill(c, col, oy, bottom - h, (gy) => (gy === bottom - h ? ridge : mod(gx * 7 + gy, 5) === 0 ? '.' : mod(gx + gy * 3, 11) === 0 ? ':' : ''), hills);
   });
-  const towers = layer(0.6, (c, col, row, gx, gy, bottom) => {
+  const towers = layer(0.6, (c, col, gx, oy, bottom) => {
     // Distant ruined towers over a broken wall.
     const tower = Math.abs(mod(gx * 37, 53) - 26) < 4 ? 18 + mod(gx * 13, 9) : 0;
     const h = Math.max(tower, Math.round(8 + 4 * Math.sin(gx / 9) + 3 * Math.sin(gx / 3.7)));
     const top = bottom - Math.round(((4 + h) * c.rows) / 70);
-    if (gy < top) return;
-    const ch = gy === top ? '_' : mod(gx + gy, 7) === 0 ? '|' : mod(gx * 3 + gy, 11) === 0 ? '#' : mod(gx + 2 * gy, 3) === 0 ? '.' : '';
-    if (ch) c.put(col, row, ch, ruins);
+    fill(c, col, oy, top, (gy) => (gy === top ? '_' : mod(gx + gy, 7) === 0 ? '|' : mod(gx * 3 + gy, 11) === 0 ? '#' : mod(gx + 2 * gy, 3) === 0 ? '.' : ''), ruins);
   });
-  return [stars, mountains, towers];
+  const layers = [stars, mountains, towers];
+  cache.set(arena, layers);
+  return layers;
 }
