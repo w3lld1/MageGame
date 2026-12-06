@@ -4,16 +4,7 @@
   "head": "48fcf2020deecfc5bc9c5fe2d0b10b09d0d418f8636f0118daba9458a700cad6",
   "next": 8,
   "builds": 2,
-  "active": {
-    "n": 7,
-    "id": "m2-server-timer",
-    "kind": "build",
-    "branch": "slice/m2-7",
-    "base": "48fcf2020deecfc5bc9c5fe2d0b10b09d0d418f8636f0118daba9458a700cad6",
-    "status": "submitted",
-    "infra": 0,
-    "head": "81c4396fcb31bb639ad9712e2d7eaba73635b84176ecf34476d4c0621a815182"
-  },
+  "active": null,
   "milestones": {
     "m2-server": "approved"
   },
@@ -62,10 +53,11 @@
     },
     {
       "status": "pending",
-      "discards": 0,
+      "discards": 1,
       "id": "m2-server-timer",
       "kind": "build",
-      "milestone": "m2-server"
+      "milestone": "m2-server",
+      "note": "review_missing:lead-programmer; review_missing:typescript-reviewer; review_missing:pr-test-analyzer"
     }
   ],
   "paused": null
