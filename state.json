@@ -1,27 +1,10 @@
 {
   "version": 1,
   "tag": "m4",
-  "head": "186db87b69d87a75f035add90a2bfff5cb642fbc955ed9cc01ce825c7462e102",
+  "head": "abcb3663832ed98b396dae983d1bb0466998baf2f603a9f9c1f19ec645ce7f4d",
   "next": 9,
-  "builds": 4,
-  "active": {
-    "n": 8,
-    "id": "m4-look-sprite",
-    "kind": "build",
-    "branch": "slice/m4-8",
-    "base": "186db87b69d87a75f035add90a2bfff5cb642fbc955ed9cc01ce825c7462e102",
-    "status": "kept",
-    "infra": 0,
-    "head": "abcb3663832ed98b396dae983d1bb0466998baf2f603a9f9c1f19ec645ce7f4d",
-    "report": {
-      "scenarios": {
-        "passed": 60,
-        "total": 66,
-        "passedBefore": 59
-      },
-      "reasons": []
-    }
-  },
+  "builds": 5,
+  "active": null,
   "milestones": {
     "m4-look": "proposed"
   },
@@ -76,7 +59,7 @@
       "milestone": "m4-look"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m4-look-sprite",
       "kind": "build",
