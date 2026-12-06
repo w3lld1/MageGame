@@ -1,22 +1,10 @@
 {
   "version": 1,
   "tag": "m2",
-  "head": "5984b40bff2da68eb87f4c4f8408786ebd717d854604af08e3fd68c1274e1710",
+  "head": "cce6f5eab9d4a78c322b2695effd80ed589db793d2c8495992b13cebfaf85509",
   "next": 4,
   "builds": 0,
-  "active": {
-    "n": 3,
-    "id": "m2-server-plan",
-    "kind": "plan",
-    "branch": "slice/m2-3",
-    "base": "5984b40bff2da68eb87f4c4f8408786ebd717d854604af08e3fd68c1274e1710",
-    "status": "kept",
-    "infra": 0,
-    "head": "cce6f5eab9d4a78c322b2695effd80ed589db793d2c8495992b13cebfaf85509",
-    "report": {
-      "reasons": []
-    }
-  },
+  "active": null,
   "milestones": {
     "m2-server": "approved"
   },
@@ -36,7 +24,7 @@
       "milestone": "m2-server"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m2-server-plan",
       "kind": "plan",
