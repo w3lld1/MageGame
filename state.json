@@ -5,7 +5,17 @@
   "next": 1,
   "builds": 0,
   "active": null,
-  "milestones": {},
-  "queue": [],
+  "milestones": {
+    "m3-client": "proposed"
+  },
+  "queue": [
+    {
+      "status": "pending",
+      "discards": 0,
+      "id": "m3-client-prd",
+      "kind": "prd",
+      "milestone": "m3-client"
+    }
+  ],
   "paused": null
 }
