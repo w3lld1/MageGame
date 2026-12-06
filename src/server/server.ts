@@ -49,7 +49,7 @@ const MESSAGES: Record<Exclude<Refusal, RoomError>, string> = {
 };
 
 /** Lag in tick periods past which the timer drops the backlog instead of catching up. */
-export const MAX_CATCH_UP = LIMITS.maxCatchUp;
+export const MAX_CATCH_UP = 5;
 
 /** Ticks owed by the clock at `now` and the next due time: a late interval catches up so the game keeps its pace,
  * but a lag over MAX_CATCH_UP periods (a stalled process) drops the backlog and resyncs instead of bursting. */
@@ -155,7 +155,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     conns.add(conn);
     // Before anything else: ws emits 'error' on an oversized message, and an unhandled 'error' kills the process.
     ws.on('error', (err) => {
-      if ((err as { code?: string }).code !== 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH') console.warn('glyph server: socket error:', err);
+      if (!('code' in err) || err.code !== 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH') console.warn('glyph server: socket error:', err);
       guard(conn, () => detach(conn));
     });
     ws.on('pong', () => { conn.alive = true; });
@@ -166,7 +166,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     ws.on('message', (data) => {
       received++;
       if (++conn.messages > limits.maxMessagesPerTick) {
-        ws.close(1008, 'too many messages');
+        ws.terminate(); // a flooder may ignore a close frame
         return;
       }
       let msg: unknown;

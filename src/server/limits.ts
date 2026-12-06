@@ -4,10 +4,10 @@ export const LIMITS = {
   waitTicks: 60 * 60 * 10, // server ticks a room waits for the second player (10 minutes at TICK_RATE 60)
   maxMessageBytes: 4096, // size of one client message
   seqJump: 10_000, // an input with seq >= last + seqJump is dropped
-  maxMessagesPerTick: 30, // client messages between two server ticks; more closes the connection (a client sends one)
+  maxMessagesPerTick: 120, // client messages between two server ticks; more ends the connection (a client sends
+  // one per tick; 120 lets two seconds of inputs held up by a network or server stall arrive at once)
   maxBufferedBytes: 256 * 1024, // a client's unsent data past which its snapshots are skipped (it does not read)
   heartbeatMs: 30_000, // ping period: no pong by the next ping, or still no seat, closes the connection
-  maxCatchUp: 5, // lag in tick periods past which the timer drops the backlog instead of catching up
 };
 export type Limits = typeof LIMITS;
 

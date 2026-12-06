@@ -208,7 +208,7 @@ describe('room server', () => {
     expect(c.state.closed).toBe(false);
   });
 
-  it('closes a connection that sends more than maxMessagesPerTick between two ticks', async () => {
+  it('ends a connection that sends more than maxMessagesPerTick between two ticks', async () => {
     const s = await server({ maxMessagesPerTick: 5 });
     const { p0, p1 } = await duel(s);
     s.step(1);
@@ -226,6 +226,10 @@ describe('room server', () => {
     s.step(4);
     await new Promise((r) => setTimeout(r, 50));
     expect([...p0.msgs, ...p1.msgs].some((m) => m.t === 'snap')).toBe(false);
+    const ok = await server(); // the same steps under the default limit do send snapshots
+    const d = await duel(ok);
+    ok.step(4);
+    expect(await until(() => d.p0.msgs.some((m) => m.t === 'snap'))).toBe(true);
   });
 
   it('terminates a client that does not answer the heartbeat', async () => {
