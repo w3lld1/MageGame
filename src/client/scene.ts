@@ -412,12 +412,13 @@ export class Scene {
     // Staff: from the front hand, pointing at the aim while casting, upright otherwise.
     const c = mageCenter(m);
     // The staff kicks back a cell for a moment right after a cast.
-    const handX = this.cx(x) + m.facing * (m.castFlash < 0.08 ? 5 : 6);
-    const handRow = this.cy(y) - 8;
+    const handX = this.cx(x) + m.facing * (m.castFlash < 0.08 ? 3 : 4);
+    // The front hand is on the sprite's first torso row (sprites.ts).
+    const handRow = this.cy(y) - SPRITE_H + 5;
     const casting = m.casting || m.castFlash < 0.3;
     const aimA = Math.atan2(this.cy(m.aimY) - this.cy(c.y), this.cx(m.aimX) - this.cx(c.x));
     const angle = casting ? aimA : m.facing > 0 ? -Math.PI / 2 + 0.25 : -Math.PI / 2 - 0.25;
-    const len = 7;
+    const len = 5;
     let tipX = handX;
     let tipY = handRow;
     for (let d = -2; d <= len; d++) {

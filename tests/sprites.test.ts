@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CELL_WU, MAGE_BOX } from '../src/client/camera.ts';
 import { poseOf, stepLanding } from '../src/client/scene.ts';
 import { SPRITE_H, SPRITE_W, mageFrame, mirror, type Pose } from '../src/client/sprites.ts';
 import { createGame } from '../src/rules/sim.ts';
@@ -7,7 +8,11 @@ import { PRESETS } from '../src/rules/spell.ts';
 const POSES: Pose[] = ['idle', 'run', 'jump', 'fall', 'hover', 'cast', 'castUp', 'hurt', 'wall', 'land', 'dash'];
 
 describe('mage sprite', () => {
-  it('every pose and frame is strict printable ASCII inside 16 x 20', () => {
+  it('fits the camera box of a mage', () => {
+    expect(SPRITE_W * CELL_WU.x).toBeLessThanOrEqual(MAGE_BOX.w);
+    expect(SPRITE_H * CELL_WU.y).toBeLessThanOrEqual(MAGE_BOX.h);
+  });
+  it('every pose and frame is strict printable ASCII inside SPRITE_W x SPRITE_H', () => {
     const all: Pose[] = [...POSES, 'dead'];
     for (const pose of all) {
       for (let f = 0; f < 16; f++) {
@@ -29,7 +34,7 @@ describe('mage sprite', () => {
         const robe = rows('robe');
         const boot = rows('boot');
         expect(Math.min(...boot), `${pose} ${f}`).toBe(Math.max(...robe) + 1);
-        expect(Math.max(...boot, ...rows('glow').filter((y) => y > 15)), `${pose} ${f}: feet`).toBe(SPRITE_H - 1);
+        expect(Math.max(...boot, ...rows('glow').filter((y) => y >= SPRITE_H - 2)), `${pose} ${f}: feet`).toBe(SPRITE_H - 1);
       }
     }
   });

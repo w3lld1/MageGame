@@ -17,7 +17,7 @@ export const MAGE = {
   manaRegen: 16, // per second
   stamina: 100,
   staminaRegen: 70, // per second, only on solid ground
-  hitW: 7, // hitbox is smaller than the 16 x 20 sprite (hat and cloak do not take damage)
+  hitW: 7, // hitbox is smaller than the 10 x 11 sprite (hat and cloak do not take damage)
   hitH: 15 * ROW,
   runSpeed: 42,
   airControl: 0.6,
