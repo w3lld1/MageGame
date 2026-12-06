@@ -2,6 +2,7 @@
 // Clients are not trusted: every message is parsed as unknown and junk is dropped without a word.
 import { WebSocketServer, type WebSocket as Socket } from 'ws';
 import { cleanSeq } from '../rules/clean.ts';
+import { TICK_RATE } from '../rules/data.ts';
 import { LIMITS, type Limits } from './limits.ts';
 import { PROTOCOL, type Refusal, type ServerMessage } from './protocol.ts';
 import { createLobby, type Room, type RoomError, type Seat } from './room.ts';
@@ -173,6 +174,19 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     }
   };
 
+  // Catch up on missed ticks by the clock, so a late interval does not slow the game down.
+  const period = 1000 / TICK_RATE;
+  let due = performance.now();
+  const timer = options.manual
+    ? undefined
+    : setInterval(() => {
+        const now = performance.now();
+        while (due <= now) {
+          tickAll();
+          due += period;
+        }
+      }, period / 2);
+
   const address = wss.address();
   return {
     port: typeof address === 'object' && address ? address.port : 0,
@@ -182,6 +196,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     received: () => received,
     rooms: () => rooms.size,
     close() {
+      clearInterval(timer);
       for (const ws of wss.clients) ws.terminate();
       return new Promise<void>((ok, fail) => wss.close((err) => (err ? fail(err) : ok())));
     },

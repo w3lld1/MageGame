@@ -195,4 +195,22 @@ describe('room server', () => {
     expect(p1.msgs).toEqual([{ t: 'seat', v: PROTOCOL, code: 'r1', seat: 1 }]);
     expect(s.rooms()).toBe(1);
   });
+  it('ticks by itself without manual and stops after close', async () => {
+    const s = await startServer({ port: 0, makeCode: () => 'auto' });
+    servers.push(s);
+    const p0 = await client(s.port);
+    p0.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
+    const p1 = await client(s.port);
+    await until(() => p0.msgs.some((m) => m.t === 'seat'));
+    p1.send({ t: 'join', v: PROTOCOL, code: 'auto', build: PRESETS[1] });
+    const ticks = () => p0.msgs.flatMap((m) => (m.t === 'snap' ? [m.state.tick] : []));
+    expect(await until(() => ticks().length >= 5)).toBe(true);
+    expect(ticks()).toEqual([...ticks()].sort((a, b) => a - b));
+    expect(ticks().at(-1)).toBeGreaterThan(ticks()[0]);
+    await s.close();
+    servers.splice(servers.indexOf(s), 1);
+    const count = p0.msgs.length;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(p0.msgs.length).toBe(count);
+  });
 });
