@@ -174,16 +174,17 @@ export class Scene {
     const g = this.grid;
     for (const layer of backdropLayers(s.arena)) layer.draw(g, this.view, this.t);
     // Platforms: a bright top edge, a grained body darker with depth, and hanging rock. Rows are the ones that hold
-    // the platform's edges; the grain is keyed on the world cell, so it stays put while the camera moves.
+    // the platform's top and bottom edges (floor, like every other cell lookup); the grain is keyed on the cell's
+    // place in the platform plus the platform's own anchor, so it moves exactly with the platform.
     const look = arenaLook(s.arena);
-    const gx0 = Math.round(this.view.x / CELL_WU.x);
-    const gy0 = Math.round(this.view.y / CELL_WU.y);
     for (const p of arenaOf(s).platforms) {
       const x0 = Math.round(this.cx(p.x));
       const x1 = Math.round(this.cx(p.x + p.w));
       const y0 = Math.floor(this.cy(p.y));
       const y1 = Math.floor(this.cy(p.y + p.h - 1e-6)) + 1;
       const pillar = p.w < 8;
+      const ax = Math.round(p.x / CELL_WU.x) - x0;
+      const ay = Math.round(p.y / CELL_WU.y) - y0;
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           if (pillar) {
@@ -191,7 +192,7 @@ export class Scene {
             g.put(x, y, edge ? '|' : ((y - y0) % 3 === 0 ? '=' : '#'), look.wall[edge ? 0 : 1]);
           } else if (y === y0) g.put(x, y, x === x0 ? '[' : x === x1 - 1 ? ']' : '=', look.edge);
           else {
-            const grain = mod((x + gx0) * 7 + (y + gy0) * 3, 11);
+            const grain = mod((x + ax) * 7 + (y + ay) * 3, 11);
             const ch = grain < 2 ? '#' : grain < 4 ? '%' : grain === 4 ? 'o' : grain < 7 ? '.' : ':';
             g.put(x, y, ch, look.ground[Math.min(look.ground.length - 1, y - y0 - 1 + (ch === '.' ? 1 : 0))]);
           }

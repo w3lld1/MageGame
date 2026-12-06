@@ -75,11 +75,14 @@ describe('backdrop', () => {
     const a = drawn(0, VIEW, 0);
     const b = drawn(1, VIEW, 0);
     expect(a.fg).not.toEqual(b.fg);
+    // Not only recoloured: each arena shows another stretch of the silhouettes.
+    expect(a.ch).not.toEqual(b.ch);
   });
 
   it('reads an index that is not an arena as the first one', () => {
     expect(arenaLook(ARENAS.length)).toEqual(arenaLook(0));
     expect(arenaLook(-1)).toEqual(arenaLook(0));
-    expect(() => drawn(99, VIEW, 0)).not.toThrow();
+    expect(drawn(99, VIEW, 0).ch).toEqual(drawn(0, VIEW, 0).ch);
+    expect(drawn(-1, VIEW, 0).fg).toEqual(drawn(0, VIEW, 0).fg);
   });
 });

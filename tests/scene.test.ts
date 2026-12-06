@@ -4,6 +4,8 @@ import { createGame } from '../src/rules/sim.ts';
 import { Fx } from '../src/client/fx.ts';
 import { HUD_COLS, PALETTES, Scene } from '../src/client/scene.ts';
 import { CELL_ASPECT, toCell } from '../src/client/camera.ts';
+import { arenaLook } from '../src/client/backdrop.ts';
+import { ARENAS } from '../src/rules/arena.ts';
 
 const draw = (scene: Scene, w: number, h: number) =>
   scene.draw(createGame([PRESETS[0], PRESETS[1]], 0), 1 / 60, { w, h }, ['A', 'B'], [PALETTES[0], PALETTES[1]]);
@@ -16,6 +18,37 @@ describe('Scene.draw', () => {
     expect(big).toBe(Math.floor(1080 / ((1920 / HUD_COLS) * 1.72)));
     expect(small).toBeGreaterThan(0);
     expect(small).toBeLessThan(big);
+  });
+
+  it('draws platforms in the colours of their own arena', () => {
+    ARENAS.forEach((_, i) => {
+      const f = new Scene(new Fx()).draw(createGame([PRESETS[0], PRESETS[1]], i), 1 / 60, { w: 1920, h: 1080 }, ['A', 'B'], [PALETTES[0], PALETTES[1]]);
+      const look = arenaLook(i);
+      expect(f.world.fg, `arena ${i} edge`).toContain(look.edge);
+      expect(f.world.fg, `arena ${i} ground`).toContain(look.ground[0]);
+      if (i > 0) expect(f.world.fg, `arena ${i} has no edge of arena 0`).not.toContain(arenaLook(0).edge);
+    });
+  });
+
+  it('keeps the platform grain fixed to the platform while the camera slides', () => {
+    const s = createGame([PRESETS[0], PRESETS[1]], 0);
+    // The middle platform with both mages close above it: the camera zooms in and pans with them.
+    const p = ARENAS[0].platforms.find((q) => q.x === 100)!;
+    const at = (dx: number) => {
+      const g = { ...s, mages: s.mages.map((m, i) => ({ ...m, x: 112 + 16 * i + dx, y: p.y })) };
+      // A fresh scene snaps its camera to the target, so dx slides the view by a fraction of a cell.
+      const f = new Scene(new Fx()).draw(g, 1 / 60, { w: 1920, h: 1080 }, ['A', 'B'], [PALETTES[0], PALETTES[1]]);
+      const c = toCell(f.view, p.x + p.w / 2, p.y + p.h - 1e-6);
+      const col = Math.round(toCell(f.view, p.x, 0).col);
+      const row = Math.floor(c.row);
+      return { x: f.view.x, chars: f.world.ch.slice(row * f.world.cols + col, row * f.world.cols + col + 6).join('') };
+    };
+    const base = at(0);
+    for (const dx of [0.3, 0.7, 1.1, 1.5]) {
+      const moved = at(dx);
+      expect(moved.x).not.toBe(base.x);
+      expect(moved.chars).toBe(base.chars);
+    }
   });
 
   it('draws a zero-size screen without throwing', () => {

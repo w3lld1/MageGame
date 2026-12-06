@@ -7,15 +7,15 @@ import type { Cells } from './cells.ts';
 
 export interface ArenaLook {
   /** Background colour of the view. */
-  sky: string;
+  readonly sky: string;
   /** Colours of the far layers: stars (two), mountains, ruins. */
-  far: string[];
+  readonly far: readonly string[];
   /** Colours of platform bodies, light to dark. */
-  ground: string[];
+  readonly ground: readonly string[];
   /** Colour of platform top edges. */
-  edge: string;
+  readonly edge: string;
   /** Colours of pillars and walls. */
-  wall: string[];
+  readonly wall: readonly string[];
 }
 
 export interface BackdropLayer {
@@ -91,12 +91,13 @@ const cache = new Map<number, BackdropLayer[]>();
 
 /** Background layers of an arena, far to near; platforms are not a layer (depth 1, drawn by the scene). */
 export function backdropLayers(arena: number): BackdropLayer[] {
-  const hit = cache.get(arena);
+  const key = LOOKS[arena] ? arena : 0;
+  const hit = cache.get(key);
   if (hit) return hit;
   // far: two star colours, then mountains, then ruins.
   const [dim, bright, hills, ruins] = arenaLook(arena).far;
   // Each arena sees another stretch of the same endless layers; an index that is not an arena reads as the first.
-  const shift = (LOOKS[arena] ? arena : 0) * 97;
+  const shift = key * 97;
   const stars = layer(0.15, (c, col, gx, oy, _bottom, t) => {
     // Twinkling changes the character, never the place.
     const twinkle = (Math.sin(t * 1.3 + gx * 0.7) + 1) / 2 > 0.85;
@@ -125,6 +126,6 @@ export function backdropLayers(arena: number): BackdropLayer[] {
     fill(c, col, oy, top, (gy) => (gy === top ? '_' : mod(gx + gy, 7) === 0 ? '|' : mod(gx * 3 + gy, 11) === 0 ? '#' : mod(gx + 2 * gy, 3) === 0 ? '.' : ''), ruins);
   });
   const layers = [stars, mountains, towers];
-  cache.set(arena, layers);
+  cache.set(key, layers);
   return layers;
 }
