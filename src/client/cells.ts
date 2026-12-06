@@ -15,6 +15,7 @@ function rgb(hex: string): number[] {
 function mix(a: string, b: string, t: number): string {
   const x = rgb(a);
   const y = rgb(b);
+  if ([...x, ...y].some(Number.isNaN)) return a; // not '#rgb' / '#rrggbb': leave the colour as it was
   return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('');
 }
 

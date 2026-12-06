@@ -46,6 +46,29 @@ describe('Cells', () => {
     expect(c.fg[2]).toBe('#ffffff');
   });
 
+  it('mix pins exact channels, expands #rgb, caps at 0.7 and leaves a colour it cannot parse', () => {
+    const c = new Cells(4, 1);
+    c.put(0, 0, '@', '#f80');
+    c.put(1, 0, '@', '#ffffff');
+    c.put(2, 0, '@', '#ffffff');
+    c.put(3, 0, '@', 'gold');
+    c.addLight(0, 0, 1, '#000000');
+    c.addLight(1, 0, 1.4, '#000');
+    c.addLight(2, 0, 0.06, '#000000');
+    c.addLight(3, 0, 1, '#000000');
+    c.resolve();
+    expect(c.ch.join('')).toBe('@@@@');
+    expect(c.fg).toEqual(['#804400', '#4d4d4d', '#ffffff', 'gold']);
+  });
+
+  it('addGlow at the corner lights only inside the buffer', () => {
+    const c = new Cells(10, 5);
+    c.addGlow(0, 0, 3, 1, '#ff0000');
+    expect(c.light[0]).toBeCloseTo(1);
+    expect(c.light[c.cols - 1]).toBe(0);
+    expect(c.light[(c.rows - 1) * c.cols]).toBe(0);
+  });
+
   it('addGlow lights a round spot that fades with distance', () => {
     const c = new Cells(21, 9);
     c.addGlow(10, 4, 3, 1, '#ff0000');
@@ -56,6 +79,8 @@ describe('Cells', () => {
     expect(at(10, 0)).toBe(0);
     // A cell is about twice as tall as wide, so the spot reaches further across than up.
     expect(at(14, 4)).toBeGreaterThan(0);
+    expect(at(10, 7)).toBe(0);
+    expect(at(9, 4)).toBeCloseTo(at(11, 4));
     expect(c.lightColor[11 + 4 * c.cols]).toBe('#ff0000');
   });
 
