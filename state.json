@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m4",
   "head": "e64a8044be4de98ff479b95bd53c4191d0c810b0bf8cb0fb5ed7666ee1a414a7",
-  "next": 7,
+  "next": 8,
   "builds": 3,
-  "active": null,
+  "active": {
+    "n": 7,
+    "id": "m4-look-hud",
+    "kind": "build",
+    "branch": "slice/m4-7",
+    "base": "e64a8044be4de98ff479b95bd53c4191d0c810b0bf8cb0fb5ed7666ee1a414a7",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m4-look": "proposed"
   },
