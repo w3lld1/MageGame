@@ -1,27 +1,10 @@
 {
   "version": 1,
   "tag": "m4",
-  "head": "8a7a882653a194ef188edc09e6a811c5ef40a4568bb966b86d205af991627472",
+  "head": "65365565f8dfcc200a6a48c530d664e51f75ff97767bd9ceeca314f93a07191b",
   "next": 12,
-  "builds": 7,
-  "active": {
-    "n": 11,
-    "id": "m4-look-arenas",
-    "kind": "build",
-    "branch": "slice/m4-11",
-    "base": "8a7a882653a194ef188edc09e6a811c5ef40a4568bb966b86d205af991627472",
-    "status": "kept",
-    "infra": 0,
-    "head": "65365565f8dfcc200a6a48c530d664e51f75ff97767bd9ceeca314f93a07191b",
-    "report": {
-      "scenarios": {
-        "passed": 64,
-        "total": 66,
-        "passedBefore": 62
-      },
-      "reasons": []
-    }
-  },
+  "builds": 8,
+  "active": null,
   "milestones": {
     "m4-look": "proposed"
   },
@@ -97,7 +80,7 @@
       "milestone": "m4-look"
     },
     {
-      "status": "pending",
+      "status": "done",
       "discards": 0,
       "id": "m4-look-arenas",
       "kind": "build",
