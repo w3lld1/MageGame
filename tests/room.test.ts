@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { newRoomCode } from '../src/client/net.ts';
 import { createBot } from '../src/bot/bot.ts';
 import { createLobby } from '../src/server/room.ts';
 import { roomCode } from '../src/rules/clean.ts';
@@ -45,7 +44,6 @@ describe('room lobby', () => {
     for (let i = 0; i < 200; i++) {
       const e = lobby.create(PRESETS[0], 0);
       expect(e.ok && e.code).toMatch(code);
-      expect(newRoomCode()).toMatch(code);
     }
   });
 

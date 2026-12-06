@@ -106,6 +106,24 @@ const SERVER_PORT = '8790';
     await host.waitForTimeout(600);
     const hostAfter = await mageX(guest, 0);
     if (!(hostAfter < hostBefore - 5)) throw new Error(`creator mage did not move on the friend's screen: ${hostBefore} -> ${hostAfter}`);
+    // An opponent who leaves in the intro (1.5 s) sends the creator back to the waiting screen; the next one starts a new fight.
+    const creator = await browser.newPage();
+    watch(creator, 'creator');
+    await creator.goto('http://localhost:4174/');
+    await creator.click('#online');
+    await creator.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Жду'), null, { timeout: 10000 });
+    const room = await creator.textContent('#url');
+    const quitter = await browser.newPage();
+    await quitter.goto(room);
+    await creator.waitForSelector('#overlay.hidden', { state: 'attached', timeout: 15000 });
+    await quitter.close();
+    await creator.waitForFunction((u) => document.querySelector('#overlay')?.textContent?.includes('Соперник вышел')
+      && document.querySelector('#overlay code')?.textContent === u, room, { timeout: 10000 });
+    const second = await browser.newPage();
+    watch(second, 'second');
+    await second.goto(room);
+    await creator.waitForSelector('#overlay.hidden', { state: 'attached', timeout: 15000 });
+    if ((await creator.evaluate(() => window.__glyph()?.seat)) !== 0) throw new Error('creator lost seat 0 after the opponent left');
     // A friend's build link opens the builder with that build, then the address is the plain page again.
     const friend = await browser.newPage();
     watch(friend, 'friend');
@@ -127,6 +145,6 @@ const SERVER_PORT = '8790';
     await browser?.close().catch((e) => console.error('cannot close the browser', e));
   }
   if (failed) { console.error(`FAIL ${failed}`); process.exit(1); }
-  console.log('PASS online duel connects and runs; build links open');
+  console.log('PASS online duel connects and runs; a leaving opponent frees the room; build links open');
   process.exit(0);
 })().catch((e) => { console.error(`FAIL ${e}`); process.exit(1); });

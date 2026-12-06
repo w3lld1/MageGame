@@ -275,7 +275,19 @@ function follow(session: Session): void {
     addEvents(b.stats, events);
     sound.play(events);
   };
+  session.onLeft(({ status }) => { if (status === 'waiting') showOpponentLeft(session); });
   session.onClose((reason) => showMessage('Связь с сервером потеряна', reason === 'Связь с сервером потеряна' ? 'Сервер закрыл комнату или сеть пропала.' : reason));
+}
+
+/** The opponent left in the intro: the room waits under the same link, and its next snapshot starts a new fight. */
+function showOpponentLeft(session: Session): void {
+  hideTips();
+  battle = null; // stops sending input; the session stays open
+  overlay.classList.remove('hidden');
+  canvas.classList.add('dim');
+  overlay.innerHTML = `<div class="panel menu"><h2>Онлайн по ссылке</h2><p>Соперник вышел. Жду нового соперника…</p>
+    <div class="row"><code>${esc(roomUrl(session.code))}</code></div><button id="back" class="big">В меню</button></div>`;
+  overlay.querySelector('#back')?.addEventListener('click', () => { session.close(); history.replaceState(null, '', location.pathname); showMenu(); });
 }
 
 /** A failed create or join: the server did not answer, it refused, or (logged) a bug on the way. */

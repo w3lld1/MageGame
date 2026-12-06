@@ -1,4 +1,4 @@
-// Numbers for the after-match screen, gathered from the events every client already receives (the guest too).
+// Numbers for the after-match screen, gathered from the events every client already receives (online ones too).
 import { NAMES, encodeBuild, type Build } from '../rules/spell.ts';
 import type { GameEvent } from '../rules/sim.ts';
 
