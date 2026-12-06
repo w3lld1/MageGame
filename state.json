@@ -10,9 +10,12 @@
     "kind": "prd",
     "branch": "slice/m4-1",
     "base": "4b9281c7a9581a518e3eeb444865b8442bed7d715db18ed2a74562f1521dedf2",
-    "status": "submitted",
+    "status": "kept",
     "infra": 0,
-    "head": "88da85886f85740ef59c9557fe040803ff9b99d8be3a0ccc66c0c86cb56a3372"
+    "head": "88da85886f85740ef59c9557fe040803ff9b99d8be3a0ccc66c0c86cb56a3372",
+    "report": {
+      "reasons": []
+    }
   },
   "milestones": {
     "m4-look": "proposed"
