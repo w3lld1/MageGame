@@ -1,6 +1,7 @@
 {
   "$comment": "Policy of the autonomous loop (.claude/pipeline/AUTO.md). scripts/auto/loop.mjs and scripts/auto/judge.mjs read it from main on the remote only: a change counts once it is merged there, and a slice that edits it is discarded. Fill commands and add the project's build and test config to protected. The kit writes this file once.",
   "mode": "gated",
+  "decisions": "loop",
   "deploy": "manual",
   "commands": {
     "install": "npm ci",

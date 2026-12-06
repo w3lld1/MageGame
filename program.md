@@ -12,7 +12,7 @@ of them. The owner edits it when the loop works badly; an iteration never does.
    answer: do not repeat that try.
 3. Do the work of your kind, and only that:
    - `prd`: write or change the milestone in `.claude/prds/<name>.prd.md`, with its acceptance scenarios. The
-     milestone comes from `product.md`: take its text as the owner's, and ask (`blocked:`) where it leaves a choice. Give every
+     milestone comes from `product.md`: take its text as the owner's; where it leaves a choice, follow «Stop instead of guessing» below. Give every
      scenario a name that will not change: the tests and the judge find it by that name.
    - `spec`: turn the milestone's scenarios into acceptance tests in new files under `tests/acceptance/`. Each test
      carries its scenario's name, which no other test has, runs, and fails on its assertion: not on an import, a
@@ -38,8 +38,12 @@ of them. The owner edits it when the loop works badly; an iteration never does.
 
 ## Stop instead of guessing
 
-- The PRD does not answer something the slice needs (a domain rule, a role, a product choice): answer
-  `blocked: <the question>` and stop. In the gated mode you do not decide it yourself.
+- The PRD does not answer something the slice needs (a domain rule, a role, a product choice). With
+  `"decisions": "owner"` in `.claude/auto.json` on `main`: answer `blocked: <the question>` and stop. With
+  `"decisions": "loop"`: take the simplest default that fits `product.md` and the GDD, write it with one line of why
+  under «Decisions of the loop» in the PRD (a `prd` slice) or in your commit message, and go on. Answer `blocked:`
+  only for money, secrets, access, publishing or sending outside the repo, law, deleting data that is not in git, or a
+  choice `product.md` reserves for the owner.
 - The slice needs a new package: answer `blocked: needs deps <package>`. A `deps` slice adds it.
 - The slice does not fit the diff limit of `.claude/auto.json`: answer `blocked: too large, split as <a>, <b>`.
 

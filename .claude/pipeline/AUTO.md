@@ -17,7 +17,7 @@ but there is no release step yet: a finished milestone goes to `main` through an
 | `scripts/auto/loop.mjs` | picks the next action, checks every transition, writes the state | starts threads, writes product code |
 | The watchdog thread | runs `tick`, does the one action it prints, reports with `record` | picks a slice, gives a verdict, edits the state by hand |
 | `scripts/auto/judge.mjs`, run from `main` | `keep`, `discard` or `infra_error` for one iteration | judges whether the feature is worth having |
-| A worker thread | one slice on `slice/<tag>-<n>`, by `program.md` | pushes to `auto/<tag>`, `main` or the state branch; opens a PR |
+| A worker thread (with `decisions: loop`, an agent of the watchdog's session) | one slice on `slice/<tag>-<n>`, by `program.md` | pushes to `auto/<tag>`, `main` or the state branch; opens a PR |
 
 A decision made by a script is not remade by a model: when `tick` and your own reading of the situation differ, do what
 `tick` prints and say what looks wrong. An action that carries an `ask` field means the owner owes an answer on those
@@ -29,6 +29,7 @@ The scripts read it from `main` on the remote only, so the owner changes the loo
 cannot change it at all.
 
 - `mode`: `gated` (the owner approves every milestone) or `auto` (not built yet).
+- `decisions`: `owner` (default) or `loop`: who makes the reversible decisions inside the loop (below, «Decisions»).
 - `deploy`: `manual` or `auto`; it will apply only with `mode: auto`.
 - `commands`: `install`, `build`, `unit`, `lint`, `acceptance`. `acceptance` must write a JUnit XML report to
   `acceptanceReport`. The judge compares scenarios by the names in it, so every scenario has a name of its own. Limit
@@ -60,7 +61,9 @@ the loop goes on from the new head, and an iteration that was running starts ove
 
 This is also how `main` gets into `auto/<tag>`. A new reviewer in `.claude/pipeline.json`, a corrected acceptance
 test, a change to a protected file: the owner merges them to `main`, merges `main` into `auto/<tag>`, pushes, and the
-watchdog records `adopt`. No slice can do it: a slice that brings `main` in touches protected paths. After a
+watchdog records `adopt`. With `decisions: loop` the watchdog merges `main` in itself, `tick` prints
+`{ action: adopt, to }` and the watchdog records `adopt --to <sha>`, which checks the branch again and refuses
+anything but that clean merge. No slice can do it: a slice that brings `main` in touches protected paths. After a
 milestone's PR is merged, the next milestone starts on a new tag cut from `main`.
 
 ## Iteration kinds
@@ -88,7 +91,8 @@ slice would hit the same wall, and `record resume` has it judged again. The judg
 Windows a process a command leaves behind is not killed, and a killed command reads as a failed one.
 
 Two discards of a slice: the loop asks for it to be split into smaller slices. A discard of one of those pieces blocks
-it and the owner decides. A discarded `simplify` slice is just skipped.
+it and the owner decides; with `decisions: loop` the piece is split once more, and only a discarded piece of a piece is
+blocked. A discarded `simplify` slice is just skipped.
 
 ## What the judge does not stop
 
@@ -100,13 +104,14 @@ gaps a careless worker can also fall into: a `build` slice may delete or weaken 
 the acceptance scenarios), and a test that throws an error whose text matches `assertion` passes for a red one. An error outside the tests
 also stays hidden while any scenario is red. A scenario's name must not come from product data: a `build` slice that
 adds data would add a scenario, and a new scenario that is not green discards it. The
-reviewers look for both. So keep
+reviewers look for both. A worker that runs as an agent of the watchdog's session shares its container and
+can reach the watchdog's clone: the same two checks stop it. So keep
 secrets out of the loop's environment: until the judge runs in a sandbox, they are within a slice's reach.
 
 ## A milestone in the gated mode
 
 1. `prd` slice: the milestone and its acceptance scenarios land in `.claude/prds/`. It needs no approval to start.
-2. Once the `prd` slice is kept the loop prints `ask`: the watchdog gives the owner the milestone as a page with a
+2. With `decisions: loop` this step is skipped. Otherwise, once the `prd` slice is kept the loop prints `ask`: the watchdog gives the owner the milestone as a page with a
    form (`html-plan-reports`). The yes is `record approve`. A `prd` slice kept later takes the approval back from
    every milestone that still has work: it may have changed any file under `.claude/prds/`.
 3. `spec` slice, then `plan` slice. The plan of a slice does not wait for the owner: the milestone's yes covers it.
@@ -114,12 +119,31 @@ secrets out of the loop's environment: until the judge runs in a sandbox, they a
 5. All scenarios of the milestone green: a PR from `auto/<tag>` to `main` by `RULES.md`. Only the owner merges. The
    next milestone starts on a new tag.
 
+## Decisions: `owner` or `loop`
+
+Every question the loop stops on costs hours: the owner reads it later. With `"decisions": "loop"` the loop decides
+whatever can be undone by a later slice or a revert on `main`, and stops only for what cannot:
+
+| Point | `owner` | `loop` |
+|---|---|---|
+| A milestone's slices | wait for `record approve` | start at once; `approve` is not needed |
+| A product choice the PRD leaves open (a rule, a limit, a library, a layout) | the worker answers `blocked:` | the worker takes the simplest default that fits `product.md` and the GDD, writes it under «Decisions of the loop» in the PRD (a `prd` slice) or in its commit message, and goes on |
+| A discarded piece of a split slice | blocked for the owner | split once more; a piece of a piece is blocked |
+| `main` merged into `auto/<tag>` | pause until `record adopt` | `tick` prints `adopt` (with `abandons: <n>` when an iteration was running: it starts over) when the branch head is a clean merge of the loop's head with a commit on `main`'s first-parent line, or a fast-forward to one; the watchdog records `adopt --to <sha>`. Any other foreign commit still pauses. Needs git 2.38+ (`merge-tree --write-tree`); a git error pauses with its text |
+| The next milestone | waits for the owner's entry in `product.md` | the watchdog queues the next milestone `product.md` names, even as one line; the `prd` slice fills it in with defaults |
+
+With `loop` the worker still answers `blocked:` only for what stays the owner's below: money, secrets and access,
+publishing or sending anything outside the repo, legal questions, deleting data that is not in git, and a choice that
+`product.md` explicitly reserves for the owner. The owner changes a default later the way he changes anything:
+an entry in `product.md`, and the loop's next `prd` slice follows it.
+
 ## What stays the owner's
 
-- Approving a milestone, merging to `main`, changing `.claude/auto.json`, `program.md` and `product.md`.
-- A question the PRD does not answer: the worker answers `blocked: <question>`, the slice waits, the loop takes
-  another one. The owner's answer goes back with `record unblock --note`, and the next worker gets it with the slice.
-- Accepting a commit the loop did not make (`record adopt`), and going on after the judge could not run
+- Approving a milestone (with `decisions: owner`), merging to `main`, changing `.claude/auto.json`, `program.md` and `product.md`.
+- A question the PRD does not answer (with `decisions: loop`, only one about money, secrets, access, publishing,
+  law or data outside git): the worker answers `blocked: <question>`, the slice waits, the loop takes another one. The owner's answer goes back with `record unblock --note`, and the next worker gets it with the slice.
+- Accepting a commit the loop did not make (`record adopt`; with `decisions: loop` a clean merge of `main` is the
+  loop's), and going on after the judge could not run
   (`record resume`).
 - Everything `RULES.md` keeps for the owner in any mode: publishing, outreach, money, secrets, personal data.
 
