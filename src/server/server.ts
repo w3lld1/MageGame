@@ -84,7 +84,9 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
         return;
       }
       // The lobby just seated this player, so the room and (for seat 1) its entry exist.
-      if (entry.seat === 0) rooms.set(entry.code, { room: lobby.room(entry.code) as Room, conns: [conn, null], waited: 0 });
+      if (entry.seat === 0) {
+        rooms.set(entry.code, { room: lobby.room(entry.code) as Room, conns: [conn, null], waited: 0 });
+      }
       else (rooms.get(entry.code) as Entry).conns[1] = conn;
       conn.code = entry.code;
       conn.seat = entry.seat;
@@ -115,15 +117,18 @@ export async function startServer(options: ServerOptions = {}): Promise<RoomServ
     const status = entry.room.status();
     if (status === 'waiting') {
       // The fight was called off in the intro: the one who stays holds seat 0, and the room reset its seqs.
+      // A join and a leave between two ticks never show the fight to tickAll, so reset the wait here.
       entry.conns = [entry.conns[0] ?? entry.conns[1], null];
+      entry.waited = 0;
     }
-    const other = entry.conns[0] ?? entry.conns[1];
+    const left: Seat = entry.conns[0] ? 0 : 1;
+    const other = entry.conns[left];
     if (!other) return;
     if (status === 'waiting') {
       other.seat = 0;
       other.lastSeq = 0;
     }
-    send(other, { t: 'left', v: PROTOCOL, seat: other.seat as Seat, status });
+    send(other, { t: 'left', v: PROTOCOL, seat: left, status });
   };
 
   wss.on('connection', (ws) => {

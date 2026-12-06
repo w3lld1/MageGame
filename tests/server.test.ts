@@ -3,7 +3,7 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NO_INPUT } from '../src/rules/sim.ts';
 import { PRESETS } from '../src/rules/spell.ts';
-import { LIMITS } from '../src/server/limits.ts';
+import { LIMITS, type Limits } from '../src/server/limits.ts';
 import { PROTOCOL, type ServerMessage } from '../src/server/protocol.ts';
 import { startServer, type RoomServer } from '../src/server/server.ts';
 
@@ -37,7 +37,7 @@ async function client(port: number) {
   return { ws, msgs, state, send: (m: unknown) => ws.send(JSON.stringify(m)) };
 }
 
-async function server(limits?: Partial<typeof LIMITS>): Promise<RoomServer> {
+async function server(limits?: Partial<Limits>): Promise<RoomServer> {
   let i = 0;
   const s = await startServer({ port: 0, manual: true, makeCode: () => `r${++i}`, limits });
   servers.push(s);
@@ -116,7 +116,7 @@ describe('room server', () => {
     const s = await server();
     const { p0, p1 } = await duel(s);
     s.step(2);
-    await until(() => p0.msgs.some((m) => m.t === 'snap'));
+    expect(await until(() => p0.msgs.some((m) => m.t === 'snap'))).toBe(true);
     p1.ws.send('x'.repeat(LIMITS.maxMessageBytes + 1));
     expect(await until(() => p1.state.closed)).toBe(true);
     await until(() => p0.msgs.some((m) => m.t === 'left'));
@@ -129,7 +129,7 @@ describe('room server', () => {
     expect(await until(() => c.msgs.some((m) => m.t === 'seat' && m.seat === 1))).toBe(true);
   });
 
-  it('closes the room once both players of a finished match leave', async () => {
+  it('closes the room once both players leave after a forfeit', async () => {
     const s = await server();
     const { p0, p1 } = await duel(s);
     s.step(120);
@@ -154,5 +154,45 @@ describe('room server', () => {
     s.step(1);
     expect(await until(() => p0.msgs.some((m) => m.t === 'refused' && m.error === 'expired'))).toBe(true);
     expect(await until(() => s.rooms() === 0)).toBe(true);
+  });
+
+  it('keeps the player moved to seat 0 when an oversized message closes the creator', async () => {
+    const s = await server();
+    const { p0, p1 } = await duel(s);
+    s.step(2);
+    expect(await until(() => p1.msgs.some((m) => m.t === 'snap'))).toBe(true);
+    p0.ws.send('x'.repeat(LIMITS.maxMessageBytes + 1));
+    expect(await until(() => p0.state.closed)).toBe(true);
+    expect(await until(() => p1.msgs.some((m) => m.t === 'left'))).toBe(true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(p1.msgs.filter((m) => m.t === 'left')).toEqual([{ t: 'left', v: PROTOCOL, seat: 0, status: 'waiting' }]);
+    expect(s.rooms()).toBe(1);
+    const c = await client(s.port);
+    c.send({ t: 'join', v: PROTOCOL, code: 'r1', build: PRESETS[2] });
+    expect(await until(() => c.msgs.some((m) => m.t === 'seat' && m.seat === 1))).toBe(true);
+  });
+
+  it('resets the wait when a join and a leave fall between two ticks', async () => {
+    const s = await server({ waitTicks: 10 });
+    const p0 = await client(s.port);
+    p0.send({ t: 'create', v: PROTOCOL, build: PRESETS[0], arena: 0 });
+    expect(await until(() => p0.msgs.some((m) => m.t === 'seat'))).toBe(true);
+    s.step(9);
+    const p1 = await client(s.port);
+    p1.send({ t: 'join', v: PROTOCOL, code: 'r1', build: PRESETS[1] });
+    expect(await until(() => p1.msgs.some((m) => m.t === 'seat'))).toBe(true);
+    p1.ws.close();
+    expect(await until(() => p0.msgs.some((m) => m.t === 'left'))).toBe(true);
+    s.step(10);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(p0.msgs.some((m) => m.t === 'refused')).toBe(false);
+    expect(s.rooms()).toBe(1);
+  });
+
+  it('lets a join into a room past maxRooms', async () => {
+    const s = await server({ maxRooms: 1 });
+    const { p1 } = await duel(s);
+    expect(p1.msgs).toEqual([{ t: 'seat', v: PROTOCOL, code: 'r1', seat: 1 }]);
+    expect(s.rooms()).toBe(1);
   });
 });
