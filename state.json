@@ -2,9 +2,17 @@
   "version": 1,
   "tag": "m2",
   "head": "522549cc4a636ce353316763c1b3507be4429f4166a14ba83729097f926fc9eb",
-  "next": 2,
+  "next": 3,
   "builds": 0,
-  "active": null,
+  "active": {
+    "n": 2,
+    "id": "m2-server-spec",
+    "kind": "spec",
+    "branch": "slice/m2-2",
+    "base": "522549cc4a636ce353316763c1b3507be4429f4166a14ba83729097f926fc9eb",
+    "status": "started",
+    "infra": 0
+  },
   "milestones": {
     "m2-server": "approved"
   },
