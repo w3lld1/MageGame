@@ -95,7 +95,7 @@ body:has(#overlay:not(.hidden) .after) .banner { display: none; }
 .clock { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); text-align: center; }
 .score { font-size: 15px; display: flex; gap: 10px; align-items: center; justify-content: center; color: #d5dcea; white-space: nowrap; }
 .score span { display: flex; gap: 5px; } .score i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid currentColor; opacity: .55; } .score i.on { background: currentColor; opacity: 1; box-shadow: 0 0 9px currentColor; }
-.w1 { color: #5fe3a0; } .w2 { color: #ff7383; }
+.round { font-weight: 400; } .w1 { color: #5fe3a0; } .w2 { color: #ff7383; }
 .time { font: 700 58px/1.05 var(--display); color: #fff; font-variant-numeric: lining-nums tabular-nums; }
 .clock.hot .time { color: #ffb347; text-shadow: 0 0 22px #ff5a1a; }
 .warn { font: 700 24px var(--display); color: #ffb347; text-shadow: 0 0 16px #ff4a10; opacity: 0; white-space: nowrap; } .warned .warn { animation: warn .45s infinite alternate; } @keyframes warn { from { opacity: .45; } to { opacity: 1; } }

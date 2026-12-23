@@ -42,4 +42,14 @@ describe('mage pose', () => {
     m.grounded = true; m.hp = 100; stepLanding(a, m, 0.016);
     expect(a.landT).toBe(0);
   });
+  it('shows a hit, a cast upwards and a fall', () => {
+    const m = mage();
+    m.hurtT = 0.2;
+    expect(poseOf(m, 0)).toBe('hurt');
+    m.hurtT = 0; m.castFlash = 0.05; m.lastCastForm = 'projectile';
+    m.aimX = m.x; m.aimY = m.y - 100;
+    expect(poseOf(m, 0)).toBe('castUp');
+    m.castFlash = 9; m.grounded = false; m.vy = 40;
+    expect(poseOf(m, 0)).toBe('fall');
+  });
 });

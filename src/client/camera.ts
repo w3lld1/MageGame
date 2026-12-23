@@ -126,8 +126,8 @@ export function eyeOf(v: View, lavaY: number): { x: number; y: number; z: number
   return { x: v.x + v.w / 2, y: Math.max(mid + v.h * EYE_LIFT, ARENA.h - lavaY + 7), z: Math.max(1, v.h * EYE_DIST) };
 }
 
-export const NEAR = 4;
-export const FAR = 2600;
+const NEAR = 4;
+const FAR = 2600;
 
 /** A shifted-lens perspective: the eye looks straight along -z and the battle plane fills the screen exactly, so
  * `toWorld` stays linear while everything nearer or farther moves with real perspective. */

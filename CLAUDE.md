@@ -60,7 +60,8 @@ live in `tests/acceptance/`: `npm test` skips them, `npm run acceptance` runs th
   public PeerJS broker only introduces the peers. The room server of the GDD replaces it later.
 - **Graphics are 3D, the fight is flat** (owner, 2026-12-23; replaces strict ASCII). The rules know no depth: the battle
   plane is `z = 0`, and `src/client/camera.ts` projects it onto the screen linearly, so the mouse aim stays exact. Draw
-  platforms and blocks on their collision rectangles; anything decorative goes behind the plane. `World3D` must build
+  platforms and blocks on their collision rectangles; large decoration goes behind the plane, in front of it only trims of
+  a few wu (grass, creepers, the edge of the rock). `World3D` must build
   and step in Node (`tests/render.test.ts`): only `render/stage.ts` touches WebGL and the DOM.
 - **Deploy:** per merge. Every push to `main` runs `.github/workflows/pages.yml` (tests, build, GitHub Pages). There is
   no server yet; the workflow ignores `no-deploy`, so every merge redeploys.

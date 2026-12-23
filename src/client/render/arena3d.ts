@@ -9,8 +9,8 @@ import { arenaLook, type ArenaLook } from '../look.ts';
 import { lavaMaterial, mistMaterial, noise3, rng } from './shaders.ts';
 
 /** Platforms reach from FRONT to BACK in depth; the battle plane is z = 0. */
-export const FRONT = 6;
-export const BACK = -13;
+const FRONT = 6;
+const BACK = -13;
 
 /** Rules y (down) to scene Y (up). */
 export const up = (y: number): number => ARENA.h - y;
@@ -114,7 +114,7 @@ export class Arena3D {
   /** Places of the lanterns, for the light pool. */
   readonly lanterns: Lantern[] = [];
   readonly lava: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  private floating: { o: THREE.Object3D; y: number; phase: number }[] = [];
+  private floating: { o: THREE.Object3D; y: number; turn: number; phase: number }[] = [];
   private mists: THREE.ShaderMaterial[] = [];
   private stone = new Pieces();
   private cliff = new Pieces();
@@ -235,7 +235,7 @@ export class Arena3D {
     }
     for (let k = 0; k < p.w / 5; k++) {
       const x = p.x + 1 + rand() * (p.w - 2);
-      const len = 1.5 + rand() * 5;
+      const len = Math.min(p.h, 1.5 + rand() * 5);
       for (let y = 0; y < len; y += 0.7) this.stone.add(at(new THREE.OctahedronGeometry(0.34 - (y / len) * 0.18), x + Math.sin(y * 1.3 + k) * 0.25, top - 0.4 - y, FRONT + 0.1), moss.clone().multiplyScalar(1.1 - (y / len) * 0.5));
     }
     const glow = new THREE.Color(look.glow);
@@ -336,8 +336,7 @@ export class Arena3D {
       const z = -30 - this.rand() * 130;
       const y = 40 + this.rand() * 85;
       o.position.set(ARENA.w / 2 + (this.rand() - 0.5) * (260 - z * 1.5), y, z);
-      o.rotation.y = this.rand() * 6;
-      this.floating.push({ o, y, phase: this.rand() * 6 });
+      this.floating.push({ o, y, turn: this.rand() * 6, phase: this.rand() * 6 });
       this.group.add(o);
     }
   }
@@ -348,7 +347,7 @@ export class Arena3D {
     for (const m of this.mists) m.uniforms.uTime.value = t;
     for (const f of this.floating) {
       f.o.position.y = f.y + Math.sin(t * 0.35 + f.phase) * 1.8;
-      f.o.rotation.y += 0.0004;
+      f.o.rotation.y = f.turn + t * 0.024;
     }
   }
 

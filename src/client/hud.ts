@@ -64,7 +64,7 @@ export class Hud {
 
   constructor(root: HTMLElement) {
     this.root = root;
-    root.innerHTML = `${side(0)}<div class="clock"><div class="score"></div><div class="time"></div><div class="warn">Лава поднимается!</div></div>${side(1)}
+    root.innerHTML = `${side(0)}<div class="clock"><div class="score"><span class="w1"></span><b class="round"></b><span class="w2"></span></div><div class="time"></div><div class="warn">Лава поднимается!</div></div>${side(1)}
       <div class="banner"><h1></h1><p></p></div><div class="floats"></div><div class="aim"></div><div class="aim"></div>`;
     this.sides = [...root.querySelectorAll<HTMLElement>('.mage-hud')];
   }
@@ -81,7 +81,9 @@ export class Hud {
   }
 
   private q(el: HTMLElement, sel: string): HTMLElement {
-    return el.querySelector(sel) as HTMLElement;
+    const found = el.querySelector<HTMLElement>(sel);
+    if (!found) throw new Error(`HUD: no ${sel}`);
+    return found;
   }
 
   show(on: boolean): void {
@@ -94,7 +96,10 @@ export class Hud {
     const left = Math.max(0, Math.ceil(ROUND.length - s.time));
     this.set(this.q(this.root, '.time'), 'text', String(left));
     const pips = (n: number): string => Array.from({ length: ROUND.winsToMatch }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('');
-    this.set(this.q(this.root, '.score'), 'html', `<span class="w1">${pips(s.wins[0])}</span> Раунд ${s.round} <span class="w2">${pips(s.wins[1])}</span>`);
+    this.set(this.q(this.root, '.w1'), 'html', pips(s.wins[0]));
+    this.set(this.q(this.root, '.w2'), 'html', pips(s.wins[1]));
+    // As text, never as HTML: online the state comes from the other player's browser.
+    this.set(this.q(this.root, '.round'), 'text', `Раунд ${s.round}`);
     const soon = s.phase === 'fight' && s.time > ROUND.lavaStart - 3;
     this.set(this.q(this.root, '.clock'), 'class', `clock${soon ? ' hot' : ''}${soon && s.time < ROUND.lavaStart + 2 ? ' warned' : ''}`);
 

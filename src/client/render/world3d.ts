@@ -25,7 +25,7 @@ export class World3D {
   readonly mages: readonly Mage3D[];
   readonly spells: Spells3D;
   private arenaNo = -1;
-  private ambient = new THREE.HemisphereLight('#ffffff', '#ff5a1a', 1);
+  private ambient = new THREE.HemisphereLight('#ffffff', '#ff5a1a', 0.95);
   private rim = new THREE.DirectionalLight();
   private lavaLight = new THREE.DirectionalLight('#ff6a24', 1);
   private lights: THREE.PointLight[] = [];
@@ -57,12 +57,13 @@ export class World3D {
   /** Builds the arena when it changes; true when it did. */
   setArena(n: number): boolean {
     if (n === this.arenaNo) return false;
-    this.arenaNo = n;
+    const arena = new Arena3D(n);
     if (this.arena) {
       this.scene.remove(this.arena.group);
       this.arena.dispose();
     }
-    this.arena = new Arena3D(n);
+    this.arena = arena;
+    this.arenaNo = n;
     this.scene.add(this.arena.group);
     const { look } = this.arena;
     this.scene.fog = new THREE.FogExp2(look.haze, 0.0019);
@@ -113,7 +114,6 @@ export class World3D {
     // The closer the lava, the more it lights from below.
     const near = 1 - Math.min(1, Math.max(0, (s.lavaY - view.y - view.h * 0.4) / ARENA.h));
     this.lavaLight.intensity = 0.7 + 1.1 * near + 0.08 * Math.sin(t * 2.3);
-    this.ambient.intensity = 0.95;
   }
 
   /** Gives the pool's lights to the strongest glows in view. */

@@ -32,6 +32,9 @@ export class Spells3D {
   private shields: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
   private ghosts: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
   private blocks = new Map<number, BlockMesh>();
+  /** Materials of gone blocks, for the next ones: a new material may compile its shader again in the middle of a fight. */
+  private spare: Record<'ice' | 'hot', THREE.MeshStandardMaterial[]> = { ice: [], hot: [] };
+  private lastT = 0;
   private frame = 0;
   private o = new THREE.Object3D();
 
@@ -186,7 +189,7 @@ export class Spells3D {
       const y = up(b.y + b.h / 2);
       m.group.position.set(b.x + b.w / 2, y, 0);
       // Grows out of nothing, trembles when badly hurt, flickers before it is gone.
-      const grow = Math.min(1, m.group.scale.x + 0.14);
+      const grow = Math.min(1, m.group.scale.x + (t - this.lastT) * 8.4);
       m.group.scale.setScalar(grow);
       if (hurt > 0.5) m.group.position.x += Math.sin(t * 60) * 0.12;
       const fading = b.life < 1.5 && Math.floor(t * 8) % 2 === 0;
@@ -204,21 +207,26 @@ export class Spells3D {
       glows.push({ x: b.x + b.w / 2, y, z: 9, color: col[2], power: b.element === 'ice' ? 0.3 : 0.55 });
     }
     for (const [id, m] of this.blocks) if (m.seen !== this.frame) this.dropBlock(id, m);
+    this.lastT = t;
   }
 
   private dropBlock(id: number, m: BlockMesh): void {
     this.group.remove(m.group);
     for (const o of m.group.children) (o as THREE.Mesh).geometry.dispose();
-    m.material.dispose();
+    this.spare[m.material.transparent ? 'ice' : 'hot'].push(m.material);
     this.blocks.delete(id);
   }
 
   private makeBlock(b: Block): BlockMesh {
     const ice = b.element === 'ice';
     const col = ELEMENT_COLOR[b.element];
-    const material = ice
+    const material = this.spare[ice ? 'ice' : 'hot'].pop() ?? (ice
       ? new THREE.MeshStandardMaterial({ color: '#5fb4e0', emissive: '#2a86c4', emissiveMap: crackTexture(), roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0.86, flatShading: true, bumpMap: grainTexture(), bumpScale: 3 })
-      : new THREE.MeshStandardMaterial({ color: b.element === 'fire' ? '#3a211a' : '#2c2340', emissive: col[2], emissiveMap: crackTexture(), roughness: 0.8, flatShading: true, bumpMap: grainTexture(), bumpScale: 6 });
+      : new THREE.MeshStandardMaterial({ emissiveMap: crackTexture(), roughness: 0.8, flatShading: true, bumpMap: grainTexture(), bumpScale: 6 }));
+    if (!ice) {
+      material.color.set(b.element === 'fire' ? '#3a211a' : '#2c2340');
+      material.emissive.set(col[2]);
+    }
     const group = new THREE.Group();
     const add = (g: THREE.BufferGeometry, x: number, y: number, z: number, tilt: number): void => {
       const flat = g.index ? g.toNonIndexed() : g;
@@ -338,6 +346,7 @@ export class Spells3D {
 
   dispose(): void {
     for (const [id, m] of this.blocks) this.dropBlock(id, m);
+    for (const m of [...this.spare.ice, ...this.spare.hot]) m.dispose();
     this.group.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();

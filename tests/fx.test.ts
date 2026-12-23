@@ -26,7 +26,7 @@ describe('Fx hit', () => {
     const fx = new Fx();
     fx.consume([hit(20)], s);
     expect(fx.waves).toHaveLength(1);
-    expect(fx.waves[0]).toMatchObject({ x: 120, y: 60, element: 'fire' });
+    expect(fx.waves[0]).toMatchObject({ x: 120, y: 60, element: 'fire', radius: 12 });
     for (let i = 0; i < 60; i++) fx.update(1 / 60);
     expect(fx.waves).toHaveLength(0);
   });

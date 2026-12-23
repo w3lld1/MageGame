@@ -253,6 +253,8 @@ describe('online input from the peer', () => {
     expect(isSnapshot({ t: 'snap', state: { ...state, mages: [state.mages[0]] }, events: [] })).toBe(false);
     expect(isSnapshot({ t: 'snap', state: { ...state, blocks: null }, events: [] })).toBe(false);
     expect(isSnapshot({ t: 'snap', state, events: 'x' })).toBe(false);
+    // The HUD shows the round: a hostile host must not get markup into the guest's page.
+    expect(isSnapshot({ t: 'snap', state: { ...state, round: '<img src=x onerror=alert(1)>' }, events: [] })).toBe(false);
     expect(isSnapshot({ t: 'in', state, events: [] })).toBe(false);
     expect(isSnapshot(null)).toBe(false);
   });

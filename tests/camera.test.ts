@@ -69,6 +69,16 @@ describe('camera', () => {
     expect(v).toEqual(goal);
   });
 
+  it('moves smoothly and does not zoom in past 13 px per wu', () => {
+    const cam = newCamera();
+    const a = { ...follow(cam, [{ x: 110, y: 100 }, { x: 130, y: 100 }], FULL_HD, 1 / 60) };
+    const b = { ...follow(cam, [{ x: 110, y: 100 }, { x: 140, y: 100 }], FULL_HD, 1 / 60) };
+    const shift = b.x + b.w / 2 - (a.x + a.w / 2);
+    expect(shift).toBeGreaterThan(0);
+    expect(shift).toBeLessThan(1);
+    expect(a.scale).toBe(13);
+  });
+
   it('starts moving at once when the mages leave an arena edge', () => {
     const cam = newCamera();
     for (let i = 0; i < 120; i++) follow(cam, [{ x: 5, y: 100 }, { x: 15, y: 100 }], FULL_HD, 1 / 60);
@@ -150,6 +160,9 @@ describe('camera', () => {
           expect(Math.max(0, m.x - MAGE_BOX.w / 2)).toBeGreaterThanOrEqual(v.x - 1e-6);
           expect(Math.min(ARENA.w, m.x + MAGE_BOX.w / 2)).toBeLessThanOrEqual(v.x + v.w + 1e-6);
           expect(Math.min(ARENA.h, m.y)).toBeLessThanOrEqual(v.y + v.h + 1e-6);
+          expect(Math.max(0, m.y - MAGE_BOX.h)).toBeGreaterThanOrEqual(v.y - 1e-6);
+          expect(v.x).toBeGreaterThanOrEqual(-1e-6);
+          expect(v.x + v.w).toBeLessThanOrEqual(ARENA.w + 1e-6);
         }
       }
     }

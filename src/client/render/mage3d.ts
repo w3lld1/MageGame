@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { BEAM } from '../../rules/data.ts';
 import { mageCenter, type Mage } from '../../rules/sim.ts';
+import { spellCost, type Spell } from '../../rules/spell.ts';
 import { ELEMENT_COLOR, type Palette } from '../look.ts';
 import { castFormOf, poseOf, stepLanding, type Landing, type Pose } from '../pose.ts';
 import { linear } from './batches.ts';
@@ -75,7 +76,7 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Limb targets of a pose. `aim` is the aim in the figure's space, `run` the phase of the steps, `t` the time. */
-export function targetOf(pose: Pose, m: Pick<Mage, 'castFlash'>, form: ReturnType<typeof castFormOf>, aim: THREE.Vector3, run: number, t: number): Target {
+function targetOf(pose: Pose, m: Pick<Mage, 'castFlash'>, form: ReturnType<typeof castFormOf>, aim: THREE.Vector3, run: number, t: number): Target {
   const breath = Math.sin(t * 2.1);
   const out: Target = { staffArm: v(0.45, -0.75, 0.62), freeArm: v(-0.4, -1, 0.12 + breath * 0.04), staff: v(0.1, 1, 0.1), lean: 0.03, squash: 1 + breath * 0.008, lift: 0, feet: [0.2, 0, 0.2, 0] };
   switch (pose) {
@@ -139,6 +140,12 @@ export function targetOf(pose: Pose, m: Pick<Mage, 'castFlash'>, form: ReturnTyp
   return out;
 }
 
+/** The spell a mage cast last: the state keeps only its form, so of two such spells the one that began to cool down later. */
+function lastCast(m: Mage): Spell | undefined {
+  const age = (x: Spell): number => spellCost(x).cooldown - m.cooldowns[m.build.spells.indexOf(x)];
+  return m.build.spells.filter((x) => x.form === m.lastCastForm).sort((a, b) => age(a) - age(b))[0];
+}
+
 export class Mage3D {
   readonly root = new THREE.Group();
   /** Scene position of the staff's crystal, and its colour now. */
@@ -178,7 +185,7 @@ export class Mage3D {
     const gold = std({ color: pal.trim, roughness: 0.3, metalness: 0.75 });
     const leather = std({ color: '#3d2a1d', roughness: 0.7 });
     const wood = std({ color: '#6b4427', roughness: 0.75 });
-    const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Mesh => {
+    const mesh = <M extends THREE.Material>(g: THREE.BufferGeometry, m: M, parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Mesh<THREE.BufferGeometry, M> => {
       const o = new THREE.Mesh(g, m);
       o.position.set(x, y, z);
       o.castShadow = true;
@@ -233,7 +240,7 @@ export class Mage3D {
       mesh(new THREE.TubeGeometry(claw, 10, 0.2, 5).rotateY(a), gold, this.staff);
     }
     mesh(new THREE.TorusGeometry(0.42, 0.2, 6, 12).rotateX(Math.PI / 2), gold, this.staff, 0, 9, 0);
-    this.crystal = mesh(new THREE.OctahedronGeometry(1.05).scale(0.8, 1.25, 0.8), new THREE.MeshBasicMaterial(), this.staff, 0, 11.4, 0) as typeof this.crystal;
+    this.crystal = mesh(new THREE.OctahedronGeometry(1.05).scale(0.8, 1.25, 0.8), new THREE.MeshBasicMaterial(), this.staff, 0, 11.4, 0);
     this.body.add(this.staff);
 
     this.cape = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, CAPE_COLS, CAPE_ROWS), std({ color: pal.dark, roughness: 0.85, side: THREE.DoubleSide }));
@@ -362,7 +369,7 @@ export class Mage3D {
     if (m.shockT > 0 && Math.sin(t * 40) > 0.4) flash.add(linear('#8a4dff'));
     if (m.invulnT > 0) rim.set(this.pal.ui).multiplyScalar(3);
     if (m.hurtT > 0.12) flash.setScalar(1.6);
-    const spell = m.casting ? m.build.spells[m.casting.slot] : m.castFlash < 0.3 ? m.build.spells.find((x) => x.form === m.lastCastForm) : undefined;
+    const spell = m.casting ? m.build.spells[m.casting.slot] : m.castFlash < 0.3 ? lastCast(m) : undefined;
     this.tipColor = spell ? ELEMENT_COLOR[spell.element][2] : this.pal.ui;
     const power = m.casting ? 1.6 + 2 * Math.min(1, m.casting.t / (m.casting.need || BEAM.charge)) : m.castFlash < 0.3 ? 3 : 1.4;
     this.crystal.material.color.copy(linear(this.tipColor)).multiplyScalar(m.hp > 0 ? power : 0.2);

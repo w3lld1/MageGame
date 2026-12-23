@@ -48,12 +48,15 @@ const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
 const tips = document.getElementById('tips') as HTMLElement;
 const hud = new Hud(document.getElementById('hud') as HTMLElement);
-/** Null when the browser cannot draw 3D. */
+/** Null when the 3D picture did not start; `stageError` tells the player why. */
 let stage: Stage | null = null;
+let stageError = '';
 try {
-  stage = new Stage(canvas);
+  stage = new Stage(canvas, () => flashNote('Видеокарта не смогла нарисовать часть картинки. Обнови драйвер или попробуй другой браузер.', 10));
 } catch (e) {
-  console.error('Glyph: no WebGL', e);
+  console.error('Glyph: the 3D picture did not start', e);
+  stageError = document.createElement('canvas').getContext('webgl2') ? `Картинка не запустилась: ${String(e)}. Обнови страницу.`
+    : 'Игре нужен WebGL 2. Включи аппаратное ускорение в настройках браузера или открой игру в свежем Chrome, Firefox, Edge или Safari.';
 }
 const keys = new Keys(canvas);
 const sound = new Sound();
@@ -168,11 +171,11 @@ function showTips(mode: Mode): void {
 }
 
 /** A short note in the tips strip, e.g. after switching the sound. */
-function flashNote(text: string): void {
+function flashNote(text: string, seconds = 1.5): void {
   hideTips();
   tips.textContent = text;
   tips.classList.remove('hidden');
-  tipsTimer = window.setTimeout(() => tips.classList.add('hidden'), 1500);
+  tipsTimer = window.setTimeout(() => tips.classList.add('hidden'), seconds * 1000);
 }
 
 function hideTips(): void {
@@ -418,7 +421,11 @@ function rematch(b: Battle): void {
   startBattle(b.mode, b.builds, b.net, arena);
 }
 
+let lastError = -Infinity;
 function showError(e: unknown): void {
+  // Broken again right after going back to the menu: only a fresh page can help.
+  const again = performance.now() - lastError < 10_000;
+  lastError = performance.now();
   hideTips();
   console.error('Glyph: the game loop stopped', e);
   battle?.net?.link.close();
@@ -426,12 +433,14 @@ function showError(e: unknown): void {
   hud.show(false);
   overlay.classList.remove('hidden');
   overlay.innerHTML = `<div class="panel menu"><h2>Что-то сломалось</h2><p>${esc(String(e))}</p>
-    <button id="back" class="big">В меню</button></div>`;
-  overlay.querySelector('#back')?.addEventListener('click', showMenu);
+    <button id="back" class="big">${again ? 'Обновить страницу' : 'В меню'}</button></div>`;
+  overlay.querySelector('#back')?.addEventListener('click', () => { if (again) location.reload(); else showMenu(); });
 }
 
 let last = performance.now();
 let acc = 0;
+/** How long the picture has been gone, s. */
+let darkFor = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   try {
@@ -451,6 +460,15 @@ function tick(now: number): void {
     savePrefs();
     flashNote(prefs.muted ? 'Звук выключен (M)' : 'Звук включён (M)');
   }
+  if (stage?.lost) {
+    // The GPU is away (sleep, a driver restart). A local fight waits for it; online the other player cannot, so not for long.
+    darkFor += dt;
+    if (b && b.mode !== 'demo') {
+      flashNote('Картинка пропала: жду видеокарту…');
+      if (darkFor > 5) showMessage('Картинка пропала', 'Видеокарта не отвечает. Обнови страницу, чтобы играть дальше.');
+    }
+    if (!battle?.net) return;
+  } else darkFor = 0;
   if (b) {
     if (b.mode !== 'demo') {
       if (keys.take('Escape')) { if (b.net) { b.net.link.close(); battle = null; } history.replaceState(null, '', location.pathname); showMenu(); return; }
@@ -517,7 +535,7 @@ const params = new URLSearchParams(location.search);
 const room = params.get('room');
 const sharedCode = params.get('build');
 if (!stage) {
-  showMessage('Браузер не показывает 3D', 'Игре нужен WebGL 2. Включи аппаратное ускорение в настройках браузера или открой игру в свежем Chrome, Firefox, Edge или Safari.');
+  showMessage('Браузер не показывает 3D', stageError);
   overlay.querySelector('#back')?.remove();
 } else if (room && /^[a-z0-9]{4,12}$/.test(room)) joinFromUrl(room);
 else if (sharedCode !== null) {

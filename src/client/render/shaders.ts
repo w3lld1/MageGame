@@ -35,6 +35,11 @@ const NOISE_GLSL = /* glsl */ `
     return v;
   }`;
 
+/** Tone mapping and sRGB when a material draws straight to the screen (low quality); nothing when the glow pass follows. */
+const SCREEN_GLSL = /* glsl */ `
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>`;
+
 /** The sky dome: gradient, clouds, stars and the moon or the sun. Directions are taken from the eye. */
 export function skyMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -71,6 +76,7 @@ export function skyMaterial(): THREE.ShaderMaterial {
         col += disc * uHalo * (1.15 - 0.45 * fbm(q / uDisc.z * 2.2 + 4.0)) * (1.0 - cloud * 0.5) * 0.85;
         col += uHalo * (0.26 * exp(-max(0.0, r - uDisc.z) * 26.0) + 0.13 * exp(-r * 5.0));
         gl_FragColor = vec4(col, 1.0);
+        ${SCREEN_GLSL}
       }`,
   });
 }
@@ -103,6 +109,7 @@ export function lavaMaterial(): THREE.ShaderMaterial {
         col += vec3(0.8, 0.17, 0.015) * exp(-abs(vPos.z) * 0.12) * 0.3;
         float far = smoothstep(90.0, 470.0, -vPos.z);
         gl_FragColor = vec4(mix(col, uFog * 0.8 + vec3(0.1, 0.02, 0.0), far * 0.9), 1.0);
+        ${SCREEN_GLSL}
       }`,
   });
 }
@@ -122,6 +129,7 @@ export function mistMaterial(color: THREE.ColorRepresentation, strength: number)
         float n = fbm(vec2(vPos.x * 0.012 + uTime * 0.02, vPos.y * 0.03 + vPos.z));
         float a = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.3, vUv.y) * smoothstep(0.2, 0.8, n);
         gl_FragColor = vec4(uColor, a * uStrength);
+        ${SCREEN_GLSL}
       }`,
   });
 }
@@ -143,6 +151,7 @@ export function pointMaterial(): THREE.ShaderMaterial {
         float r = length(gl_PointCoord - 0.5) * 2.0;
         float a = max(0.0, 1.0 - r); a = a * a * (1.0 + 1.6 * a * a);
         gl_FragColor = vec4(vTint.rgb, a * vTint.a);
+        ${SCREEN_GLSL}
       }`,
   });
 }
@@ -159,6 +168,7 @@ export function ribbonMaterial(): THREE.ShaderMaterial {
       void main() {
         float s = 1.0 - abs(vSide); float core = smoothstep(0.55, 0.95, s);
         gl_FragColor = vec4(vTint.rgb + core * 0.5, vTint.a * (s * s * 0.75 + core));
+        ${SCREEN_GLSL}
       }`,
   });
 }
@@ -185,6 +195,7 @@ export function shieldMaterial(): THREE.ShaderMaterial {
         float net = 1.0 - smoothstep(0.0, 0.07, hexEdge(vP.xy * 5.0));
         float wave = 0.5 + 0.5 * sin(length(vP.xy) * 12.0 - uTime * 14.0);
         gl_FragColor = vec4(uColor * (1.0 + f), (f * 1.1 + net * (0.12 + 0.3 * wave) * (0.35 + f) + 0.04) * uPower);
+        ${SCREEN_GLSL}
       }`,
   });
 }
