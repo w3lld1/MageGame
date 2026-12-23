@@ -75,7 +75,7 @@ export function isSnapshot(m: unknown): m is Extract<NetMessage, { t: 'snap' }> 
   if (r.t !== 'snap' || !Array.isArray(r.events) || r.events.length > 500 || typeof st !== 'object' || st === null) return false;
   const lists = ['mages', 'projectiles', 'zones', 'lingering', 'blocks'].map((k) => st[k]);
   return Array.isArray(st.mages) && st.mages.length === 2 && lists.every((l) => Array.isArray(l) && l.length < 1000)
-    && typeof st.phase === 'string' && typeof st.tick === 'number' && Array.isArray(st.wins)
+    && typeof st.phase === 'string' && typeof st.tick === 'number' && Number.isInteger(st.round) && Array.isArray(st.wins)
     && Number.isInteger(st.arena) && (st.arena as number) >= 0 && (st.arena as number) < ARENAS.length;
 }
 

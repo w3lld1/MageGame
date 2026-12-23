@@ -4,17 +4,17 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 ## Product
 
-«Глиф: дуэль магов» — браузерная дуэль магов 1 на 1 для компьютера, вид сбоку, строгий ASCII. Игрок сам собирает
+«Глиф: дуэль магов» — браузерная дуэль магов 1 на 1 для компьютера, вид сбоку, 3D-графика. Игрок сам собирает
 заклинания (форма + стихия + модификаторы) и билд. Комната создаётся по ссылке, аккаунт не нужен. Концепт и GDD:
 `design/gdd/game-concept.md`.
 
 ## Technology Stack
 
-- **Engine**: Web (browser, desktop only; renderer not chosen yet, see `design/gdd/game-concept.md`)
+- **Engine**: Web (browser, desktop only; rendering by three.js on WebGL 2)
 - **Language**: TypeScript (client, room server and bots share one rules module)
 - **Version Control**: Git, branches and PRs per `.claude/pipeline/RULES.md`
-- **Build System**: Vite + TypeScript (no game engine; Canvas 2D character grid)
-- **Asset Pipeline**: none: sprites are ASCII text in `src/client/sprites.ts`, sounds are synthesized in code
+- **Build System**: Vite + TypeScript (no game engine; `three` is the only rendering library)
+- **Asset Pipeline**: none: models, textures and shaders are generated in `src/client/render/`, sounds are synthesized in code; the font comes from `@fontsource/philosopher`
 
 ## Engine Version Reference
 
@@ -58,7 +58,11 @@ live in `tests/acceptance/`: `npm test` skips them, `npm run acceptance` runs th
   the same deterministic simulation. Every balance number lives in `src/rules/data.ts`.
 - **Online is peer to peer for now:** the host's browser runs the rules and sends snapshots (`src/client/net.ts`), the
   public PeerJS broker only introduces the peers. The room server of the GDD replaces it later.
-- **Graphics are strict ASCII** (no block or Braille characters); UI text may be Russian.
+- **Graphics are 3D, the fight is flat** (owner, 2026-12-23; replaces strict ASCII). The rules know no depth: the battle
+  plane is `z = 0`, and `src/client/camera.ts` projects it onto the screen linearly, so the mouse aim stays exact. Draw
+  platforms and blocks on their collision rectangles; large decoration goes behind the plane, in front of it only trims of
+  a few wu (grass, creepers, the edge of the rock). `World3D` must build
+  and step in Node (`tests/render.test.ts`): only `render/stage.ts` touches WebGL and the DOM.
 - **Deploy:** per merge. Every push to `main` runs `.github/workflows/pages.yml` (tests, build, GitHub Pages). There is
   no server yet; the workflow ignores `no-deploy`, so every merge redeploys.
 
@@ -82,7 +86,7 @@ npm run acceptance     # acceptance tests of the autonomous loop -> reports/acce
 npm run lint           # tsc --noEmit
 npm run build          # dist/ for GitHub Pages
 npm run balance -- 200 30 1   # night balance run: builds, matches per build, seed -> production/balance/
-npm run e2e            # online duel end to end: local PeerJS broker + two Chromium pages (once: npx playwright install chromium); CI runs it when a PR touches the online code
+npm run e2e            # online duel end to end: local PeerJS broker + two Chromium pages (once: npx playwright install chromium); CI runs it when a PR touches the online code or the renderer
 ```
 
 ## Memory

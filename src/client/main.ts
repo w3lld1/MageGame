@@ -1,4 +1,8 @@
 // Entry point: the menu, the build screen and the battle loop (fixed 60 Hz rules step, render every frame).
+import '@fontsource/philosopher/cyrillic-400.css';
+import '@fontsource/philosopher/cyrillic-700.css';
+import '@fontsource/philosopher/latin-400.css';
+import '@fontsource/philosopher/latin-700.css';
 import { createBot, type Bot } from '../bot/bot.ts';
 import { DT } from '../rules/data.ts';
 import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
@@ -8,16 +12,14 @@ import { addEvents, matchReport, newStats, statRows, type MatchStats } from './s
 import { allBuilds, esc, openBuilder } from './builder.ts';
 import { Fx } from './fx.ts';
 import { blend, positions } from './interp.ts';
-import { Grid } from './grid.ts';
+import { Hud, bannerOf } from './hud.ts';
 import { Keys } from './input.ts';
 import { ARENAS } from '../rules/arena.ts';
 import { PROTOCOL, hostRoom, isSnapshot, joinRoom, newRoomCode, type Link } from './net.ts';
 import { cleanBuild, cleanInput, cleanSeq, takeInput, type Queued } from '../rules/clean.ts';
 import { fade, localInput, newPrediction, ownMage, snapshot, type Prediction } from './prediction.ts';
-import { PALETTES, Scene } from './scene.ts';
-import type { View } from './camera.ts';
-import { arenaLook } from './backdrop.ts';
-import { TITLE } from './sprites.ts';
+import { follow, newCamera, type Camera, type View } from './camera.ts';
+import { Stage } from './render/stage.ts';
 
 type Mode = 'bot' | 'hotseat' | 'demo' | 'online';
 
@@ -45,11 +47,21 @@ const idle = (): Input => ({ ...NO_INPUT, cast: [false, false, false, false] });
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
 const tips = document.getElementById('tips') as HTMLElement;
-const grid = new Grid(canvas);
+const hud = new Hud(document.getElementById('hud') as HTMLElement);
+/** Null when the 3D picture did not start; `stageError` tells the player why. */
+let stage: Stage | null = null;
+let stageError = '';
+try {
+  stage = new Stage(canvas, () => flashNote('Видеокарта не смогла нарисовать часть картинки. Обнови драйвер или попробуй другой браузер.', 10));
+} catch (e) {
+  console.error('Glyph: the 3D picture did not start', e);
+  stageError = document.createElement('canvas').getContext('webgl2') ? `Картинка не запустилась: ${String(e)}. Обнови страницу.`
+    : 'Игре нужен WebGL 2. Включи аппаратное ускорение в настройках браузера или открой игру в свежем Chrome, Firefox, Edge или Safari.';
+}
 const keys = new Keys(canvas);
 const sound = new Sound();
 /** The view of the last drawn frame, for the mouse aim. */
-let view: View = { x: 0, y: 0, cols: 1, rows: 1, cellW: 8, cellH: 14 };
+let view: View = { x: 0, y: 0, w: 1, h: 1, scale: 8 };
 
 const DIFFICULTY = [
   { name: 'Ученик', skill: 0.3 },
@@ -66,7 +78,7 @@ interface Battle {
   bots: (Bot | null)[];
   labels: [string, string];
   fx: Fx;
-  scene: Scene;
+  camera: Camera;
   paused: boolean;
   net: Net | null;
   /** The state one rules step (guest: one snapshot) before `state`, for smooth drawing. */
@@ -118,7 +130,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
     labels: mode === 'bot' ? ['Ты', `Бот (${DIFFICULTY[prefs.difficulty].name})`] : mode === 'hotseat' ? ['Игрок 1', 'Игрок 2']
       : mode === 'online' ? (net?.role === 'host' ? ['Ты', 'Гость'] : ['Хозяин', 'Ты']) : ['Бот', 'Бот'],
     fx,
-    scene: new Scene(fx),
+    camera: newCamera(),
     paused: false,
     net,
     prev: null,
@@ -127,7 +139,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
     hitStop: 0,
     stats: newStats(),
   };
-  battle.scene.p2Keyboard = mode === 'hotseat';
+  hud.show(mode !== 'demo');
   keys.clearPressed();
   if (mode !== 'demo') { overlay.innerHTML = ''; overlay.classList.add('hidden'); canvas.classList.remove('dim'); }
 }
@@ -159,11 +171,11 @@ function showTips(mode: Mode): void {
 }
 
 /** A short note in the tips strip, e.g. after switching the sound. */
-function flashNote(text: string): void {
+function flashNote(text: string, seconds = 1.5): void {
   hideTips();
   tips.textContent = text;
   tips.classList.remove('hidden');
-  tipsTimer = window.setTimeout(() => tips.classList.add('hidden'), 1500);
+  tipsTimer = window.setTimeout(() => tips.classList.add('hidden'), seconds * 1000);
 }
 
 function hideTips(): void {
@@ -179,8 +191,8 @@ function showMenu(): void {
   const opts = (sel: string): string => builds.map((b, i) => `<option value="${i}" ${b.name === sel ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
   overlay.innerHTML = `
     <div class="panel menu">
-      <pre class="title">${TITLE.map(esc).join('\n')}</pre>
-      <div class="subtitle">Глиф: дуэль магов</div>
+      <h1 class="title">Глиф</h1>
+      <div class="subtitle">дуэль магов</div>
       <div class="row"><label>Твой билд: <select id="p1">${opts(prefs.p1)}</select></label>
         <label>Соперник: <select id="p2">${opts(prefs.p2)}</select></label></div>
       <div class="row"><label>Арена: <select id="arena"><option value="-1" ${prefs.arena < 0 ? 'selected' : ''}>Случайная</option>${ARENAS.map((a, i) => `<option value="${i}" ${i === prefs.arena ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
@@ -316,6 +328,7 @@ function showMessage(title: string, text: string): void {
   hideTips();
   if (battle?.net) battle.net.link.close();
   battle = null;
+  hud.show(false);
   overlay.classList.remove('hidden');
   canvas.classList.add('dim');
   overlay.innerHTML = `<div class="panel menu"><h2>${esc(title)}</h2><p>${esc(text)}</p><button id="back" class="big">В меню</button></div>`;
@@ -361,8 +374,10 @@ function joinFromUrl(code: string): void {
 function showAfterMatch(b: Battle): void {
   hideTips();
   overlay.classList.remove('hidden');
+  const outcome = bannerOf(b.state, b.labels, false);
   overlay.innerHTML = `
     <div class="panel after">
+      <h2 class="outcome">${esc(outcome?.title ?? '')}</h2><p class="outcome-keys">${outcome?.sub ?? ''}</p>
       ${statsTable(b)}
       <div class="buttons">
         <button id="again" class="big">Реванш</button>
@@ -406,19 +421,26 @@ function rematch(b: Battle): void {
   startBattle(b.mode, b.builds, b.net, arena);
 }
 
+let lastError = -Infinity;
 function showError(e: unknown): void {
+  // Broken again right after going back to the menu: only a fresh page can help.
+  const again = performance.now() - lastError < 10_000;
+  lastError = performance.now();
   hideTips();
   console.error('Glyph: the game loop stopped', e);
   battle?.net?.link.close();
   battle = null;
+  hud.show(false);
   overlay.classList.remove('hidden');
   overlay.innerHTML = `<div class="panel menu"><h2>Что-то сломалось</h2><p>${esc(String(e))}</p>
-    <button id="back" class="big">В меню</button></div>`;
-  overlay.querySelector('#back')?.addEventListener('click', showMenu);
+    <button id="back" class="big">${again ? 'Обновить страницу' : 'В меню'}</button></div>`;
+  overlay.querySelector('#back')?.addEventListener('click', () => { if (again) location.reload(); else showMenu(); });
 }
 
 let last = performance.now();
 let acc = 0;
+/** How long the picture has been gone, s. */
+let darkFor = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   try {
@@ -429,7 +451,8 @@ function frame(now: number): void {
 }
 
 function tick(now: number): void {
-  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+  const frameMs = now - last;
+  const dt = Math.max(0, Math.min(0.1, frameMs / 1000));
   last = now;
   const b = battle;
   if (keys.take('KeyM')) {
@@ -437,6 +460,15 @@ function tick(now: number): void {
     savePrefs();
     flashNote(prefs.muted ? 'Звук выключен (M)' : 'Звук включён (M)');
   }
+  if (stage?.lost) {
+    // The GPU is away (sleep, a driver restart). A local fight waits for it; online the other player cannot, so not for long.
+    darkFor += dt;
+    if (b && b.mode !== 'demo') {
+      flashNote('Картинка пропала: жду видеокарту…');
+      if (darkFor > 5) showMessage('Картинка пропала', 'Видеокарта не отвечает. Обнови страницу, чтобы играть дальше.');
+    }
+    if (!battle?.net) return;
+  } else darkFor = 0;
   if (b) {
     if (b.mode !== 'demo') {
       if (keys.take('Escape')) { if (b.net) { b.net.link.close(); battle = null; } history.replaceState(null, '', location.pathname); showMenu(); return; }
@@ -489,12 +521,10 @@ function tick(now: number): void {
       b.fx.emit(shown, dt);
       b.fx.update(dt);
     }
-    const pals: [typeof PALETTES[0], typeof PALETTES[1]] = [PALETTES[0], PALETTES[1]];
     const aim = b.net ? [b.net.role === 'host', b.net.role === 'guest'] : [b.mode !== 'demo', false];
-    const screen = { w: window.innerWidth, h: window.innerHeight };
-    const f = b.scene.draw(shown, b.paused ? 0 : dt, screen, b.labels, pals, aim, b.paused);
-    grid.present(f, arenaLook(shown.arena).sky);
-    view = f.view;
+    view = follow(b.camera, shown.mages, { w: window.innerWidth, h: window.innerHeight }, b.paused ? 0 : dt);
+    stage?.draw(shown, b.fx, view, b.paused ? 0 : dt, frameMs);
+    if (b.mode !== 'demo') hud.update(shown, b.labels, view, b.fx, aim, b.mode === 'hotseat', b.paused);
   }
 }
 
@@ -504,7 +534,10 @@ if (import.meta.env.VITE_PEER_HOST) Object.assign(window, { __glyph: () => battl
 const params = new URLSearchParams(location.search);
 const room = params.get('room');
 const sharedCode = params.get('build');
-if (room && /^[a-z0-9]{4,12}$/.test(room)) joinFromUrl(room);
+if (!stage) {
+  showMessage('Браузер не показывает 3D', stageError);
+  overlay.querySelector('#back')?.remove();
+} else if (room && /^[a-z0-9]{4,12}$/.test(room)) joinFromUrl(room);
 else if (sharedCode !== null) {
   // A friend's build link: open it in the builder, where it can be saved; the address goes back to the plain page.
   history.replaceState(null, '', location.pathname);
@@ -513,4 +546,4 @@ else if (sharedCode !== null) {
   if (shared) openBuilder(overlay, showMenu, shared, 'Билд друга открыт по ссылке: сохрани его, чтобы играть им');
   else openBuilder(overlay, showMenu, pickBuild(prefs.p1), 'Ссылка на билд не подходит: код испорчен');
 } else showMenu();
-requestAnimationFrame(frame);
+if (stage) requestAnimationFrame(frame);

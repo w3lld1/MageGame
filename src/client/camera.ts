@@ -1,12 +1,10 @@
-// The camera: which part of the arena a frame shows and how big a character cell is. Pure, no DOM (PRD m4-look).
+// The camera: which part of the arena a frame shows, and the projection that puts the battle plane (z = 0) on the screen.
+// Pure, no DOM. Rules space has y down; the 3D scene uses Y up = ARENA.h - y and z towards the viewer.
+import type { Matrix4 } from 'three';
 import { ARENA } from '../rules/data.ts';
 
-/** World units per character cell: a column is 1.8 wu wide, a row 1.8 * 12 / 7 wu tall. */
-export const CELL_WU = { x: 1.8, y: (1.8 * 12) / 7 } as const;
-/** Height / width of a character cell on screen (the font's aspect). */
-export const CELL_ASPECT = 1.72;
-/** The largest cell the camera zooms in to, CSS px of cell width. */
-export const CELL_PX_MAX = 24;
+/** The closest zoom, CSS px per world unit. */
+export const SCALE_MAX = 13;
 /** The box around a mage's feet (x, y) that the camera keeps in frame, wu: x ± w / 2, from y - h to y. */
 export const MAGE_BOX = { w: 18, h: 36 } as const;
 /** Room the camera leaves around the mages' boxes on each side, wu. */
@@ -17,12 +15,12 @@ const EASE_S = 0.15;
 /** CSS px of the drawing area. */
 export interface Screen { w: number; h: number }
 
-/** The part of the world a frame shows: its top-left world point, its size in cells and the CSS px of one cell. */
-export interface View { x: number; y: number; cols: number; rows: number; cellW: number; cellH: number }
+/** The part of the battle plane a frame shows: its top-left world point, its size in wu and the CSS px of one wu. */
+export interface View { x: number; y: number; w: number; h: number; scale: number }
 
 interface Box { x0: number; x1: number; y0: number; y1: number }
-/** The centre of a view, wu, and its cell width, px: what the camera eases. */
-export interface Aim { cx: number; cy: number; cellW: number }
+/** The centre of a view, wu, and its scale: what the camera eases. */
+export interface Aim { cx: number; cy: number; scale: number }
 
 /** A camera's state. Callers read `view` only; `aim` is the camera's own eased state. */
 export interface Camera {
@@ -50,26 +48,21 @@ function mageUnion(mages: readonly { x: number; y: number }[]): Box {
   return u ?? { x0: 0, x1: ARENA.w, y0: 0, y1: ARENA.h };
 }
 
-/** The largest cell at which a box of w x h wu fits on the screen. */
-const fitCell = (w: number, h: number, screen: Screen): number =>
-  Math.min(screen.w / (w / CELL_WU.x), screen.h / (h / CELL_WU.y) / CELL_ASPECT);
+/** The largest scale at which a box of w x h wu fits on the screen. */
+const fitScale = (w: number, h: number, screen: Screen): number => Math.min(screen.w / w, screen.h / h);
 
 function target(u: Box, screen: Screen): Aim {
   const b = clip({ x0: u.x0 - MARGIN.x, x1: u.x1 + MARGIN.x, y0: u.y0 - MARGIN.y, y1: u.y1 + MARGIN.y }) ?? u;
-  return { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, cellW: Math.min(CELL_PX_MAX, fitCell(b.x1 - b.x0, b.y1 - b.y0, screen)) };
+  return { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, scale: Math.min(SCALE_MAX, fitScale(b.x1 - b.x0, b.y1 - b.y0, screen)) };
 }
-
-/** World size of the screen at a cell width, wu. */
-const span = (cellW: number, screen: Screen): { w: number; h: number } =>
-  ({ w: (screen.w / cellW) * CELL_WU.x, h: (screen.h / (cellW * CELL_ASPECT)) * CELL_WU.y });
 
 /** The view around a centre, kept inside the arena: a too wide view centres it, a too tall one puts the extra on top. */
 function place(a: Aim, screen: Screen): View {
-  const { w, h } = span(a.cellW, screen);
+  const w = screen.w / a.scale;
+  const h = screen.h / a.scale;
   const x = w >= ARENA.w ? (ARENA.w - w) / 2 : Math.min(Math.max(a.cx - w / 2, 0), ARENA.w - w);
   const y = h >= ARENA.h ? ARENA.h - h : Math.min(Math.max(a.cy - h / 2, 0), ARENA.h - h);
-  const cellH = a.cellW * CELL_ASPECT;
-  return { x, y, cols: Math.ceil(screen.w / a.cellW), rows: Math.ceil(screen.h / cellH), cellW: a.cellW, cellH };
+  return { x, y, w, h, scale: a.scale };
 }
 
 /** How far a view [v0, v0 + len] must move to hold [b0, b1], which is no longer than it. */
@@ -79,15 +72,14 @@ const nudge = (v0: number, len: number, b0: number, b1: number): number =>
 /** The aim of the view actually placed: at an arena edge the eased centre must not run on past what is shown. */
 function placed(a: Aim, screen: Screen): Aim {
   const v = place(a, screen);
-  const { w, h } = span(a.cellW, screen);
-  return { cx: v.x + w / 2, cy: v.y + h / 2, cellW: a.cellW };
+  return { cx: v.x + v.w / 2, cy: v.y + v.h / 2, scale: a.scale };
 }
 
 /** One frame of the camera: moves towards framing both mages and returns the view. The first call snaps. A screen
  * with no area (a hidden window) changes nothing and gives the last view, or an empty one. */
 export function follow(cam: Camera, mages: readonly { x: number; y: number }[], screen: Screen, dt: number): View {
   if (!(screen.w >= 1 && screen.h >= 1)) {
-    return cam.view ?? { x: 0, y: 0, cols: 0, rows: 0, cellW: CELL_PX_MAX, cellH: CELL_PX_MAX * CELL_ASPECT };
+    return cam.view ?? { x: 0, y: 0, w: 0, h: 0, scale: SCALE_MAX };
   }
   const u = mageUnion(mages);
   const t = placed(target(u, screen), screen);
@@ -95,13 +87,13 @@ export function follow(cam: Camera, mages: readonly { x: number; y: number }[], 
   if (cam.aim) {
     const k = 1 - Math.exp(-(Number.isFinite(dt) ? Math.max(0, dt) : 0) / EASE_S);
     const p = cam.aim;
-    const near = Math.abs(t.cx - p.cx) < 0.05 && Math.abs(t.cy - p.cy) < 0.05 && Math.abs(t.cellW - p.cellW) < 0.05;
-    if (!near) a = { cx: p.cx + (t.cx - p.cx) * k, cy: p.cy + (t.cy - p.cy) * k, cellW: p.cellW + (t.cellW - p.cellW) * k };
+    const near = Math.abs(t.cx - p.cx) < 0.05 && Math.abs(t.cy - p.cy) < 0.05 && Math.abs(t.scale - p.scale) < 0.05;
+    if (!near) a = { cx: p.cx + (t.cx - p.cx) * k, cy: p.cy + (t.cy - p.cy) * k, scale: p.scale + (t.scale - p.scale) * k };
   }
   // Both mages in frame in this very frame: zoom out until their boxes fit, then shift by what is still outside.
-  a = { ...a, cellW: Math.min(a.cellW, fitCell(u.x1 - u.x0, u.y1 - u.y0, screen)) };
+  a = { ...a, scale: Math.min(a.scale, fitScale(u.x1 - u.x0, u.y1 - u.y0, screen)) };
   let v = place(a, screen);
-  const { w, h } = span(a.cellW, screen);
+  const { w, h } = v;
   const dx = w >= ARENA.w ? 0 : nudge(v.x, w, u.x0, u.x1);
   const dy = h >= ARENA.h ? 0 : nudge(v.y, h, u.y0, u.y1);
   if (dx || dy) {
@@ -113,12 +105,34 @@ export function follow(cam: Camera, mages: readonly { x: number; y: number }[], 
   return v;
 }
 
-/** World point to cell coordinates (floats; the scene floors them). */
-export function toCell(v: View, x: number, y: number): { col: number; row: number } {
-  return { col: (x - v.x) / CELL_WU.x, row: (y - v.y) / CELL_WU.y };
+/** World point to CSS px from the top-left of the drawing area. */
+export function toScreen(v: View, x: number, y: number): { x: number; y: number } {
+  return { x: (x - v.x) * v.scale, y: (y - v.y) * v.scale };
 }
 
 /** CSS px from the top-left of the drawing area to a world point (mouse aim). */
 export function toWorld(v: View, px: number, py: number): { x: number; y: number } {
-  return { x: v.x + (px / v.cellW) * CELL_WU.x, y: v.y + (py / v.cellH) * CELL_WU.y };
+  return { x: v.x + px / v.scale, y: v.y + py / v.scale };
+}
+
+/** Distance of the eye from the battle plane, in view heights: a longer lens flattens the depth. */
+const EYE_DIST = 1.55;
+/** How far the eye sits above the middle of the view, in view heights: shows the tops of the lower platforms. */
+const EYE_LIFT = 0.16;
+
+/** The eye of a view in scene space (Y up). It stays above the lava surface. */
+export function eyeOf(v: View, lavaY: number): { x: number; y: number; z: number } {
+  const mid = ARENA.h - (v.y + v.h / 2);
+  return { x: v.x + v.w / 2, y: Math.max(mid + v.h * EYE_LIFT, ARENA.h - lavaY + 7), z: Math.max(1, v.h * EYE_DIST) };
+}
+
+const NEAR = 4;
+const FAR = 2600;
+
+/** A shifted-lens perspective: the eye looks straight along -z and the battle plane fills the screen exactly, so
+ * `toWorld` stays linear while everything nearer or farther moves with real perspective. */
+export function projection(out: Matrix4, v: View, eye: { x: number; y: number; z: number }): Matrix4 {
+  const k = NEAR / eye.z;
+  const top = ARENA.h - v.y;
+  return out.makePerspective((v.x - eye.x) * k, (v.x + v.w - eye.x) * k, (top - eye.y) * k, (top - v.h - eye.y) * k, NEAR, FAR);
 }
