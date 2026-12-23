@@ -11,7 +11,7 @@ describe('Keys', () => {
     const canvas = new EventTarget() as unknown as HTMLElement;
     const keys = new Keys(canvas);
     canvas.dispatchEvent(Object.assign(new Event('mousemove'), { offsetX: 300, offsetY: 200 }));
-    const view: View = { x: 37, y: 12, cols: 90, rows: 40, cellW: 20, cellH: 34 };
+    const view: View = { x: 37, y: 12, w: 162, h: 90, scale: 11 };
     const want = toWorld(view, 300, 200);
     const input = keys.player1(view);
     expect([input.aimX, input.aimY]).toEqual([want.x, want.y]);

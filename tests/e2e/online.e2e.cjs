@@ -5,6 +5,9 @@ const { execSync, spawn } = require('node:child_process');
 const { PeerServer } = require('peer');
 const { chromium } = require('playwright');
 
+// A small window: CI draws the 3D picture without a GPU, and the timing checks below need a steady frame rate.
+const PAGE = { viewport: { width: 480, height: 270 } };
+
 (async () => {
   const broker = PeerServer({ port: 9000, host: '127.0.0.1', path: '/' });
   execSync('npx vite build --outDir .e2e-dist --emptyOutDir', { env: { ...process.env, VITE_PEER_HOST: '127.0.0.1:9000', VITE_NET_DELAY: '60' }, stdio: 'ignore' });
@@ -26,7 +29,7 @@ const { chromium } = require('playwright');
       await new Promise((r) => setTimeout(r, 200));
     }
     browser = await chromium.launch();
-    const host = await browser.newPage();
+    const host = await browser.newPage(PAGE);
     const errors = [];
     const watch = (page, who) => {
       page.on('pageerror', (e) => errors.push(`${who}: ${e}`));
@@ -37,7 +40,7 @@ const { chromium } = require('playwright');
     await host.click('#online');
     await host.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Жду'), null, { timeout: 10000 });
     const url = await host.textContent('#url');
-    const guest = await browser.newPage();
+    const guest = await browser.newPage(PAGE);
     watch(guest, 'guest');
     await guest.goto(url);
     // Both sides are in the fight once the overlay is gone.
@@ -49,7 +52,7 @@ const { chromium } = require('playwright');
     const before = await guestX(host);
     const arenas = [await host.evaluate(() => window.__glyph().state.arena), await guest.evaluate(() => window.__glyph().state.arena)];
     if (arenas[0] !== arenas[1]) throw new Error(`host and guest play different arenas: ${arenas}`);
-    await guest.mouse.move(100, 300);
+    await guest.mouse.move(100, 200);
     await guest.keyboard.down('KeyA');
     await guest.waitForTimeout(400);
     // Each message waits 60 ms (VITE_NET_DELAY), so the host's view of the guest is two delays behind the keys;
@@ -67,7 +70,7 @@ const { chromium } = require('playwright');
     const predicted = await guest.evaluate(() => window.__glyph()?.predicted?.mages[1].x);
     if (typeof predicted !== 'number' || Math.abs(predicted - onHost) > 10) throw new Error(`guest prediction is off: host ${onHost}, predicted ${predicted}`);
     // A friend's build link opens the builder with that build, then the address is the plain page again.
-    const friend = await browser.newPage();
+    const friend = await browser.newPage(PAGE);
     watch(friend, 'friend');
     await friend.goto('http://localhost:4174/?build=05za017e0');
     await friend.waitForSelector('.builder');
