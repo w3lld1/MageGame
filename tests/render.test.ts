@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createBot } from '../src/bot/bot.ts';
 import { ARENAS } from '../src/rules/arena.ts';
-import { ARENA, FORMS, SHIELD } from '../src/rules/data.ts';
-import { createGame, mageCenter, step, type State } from '../src/rules/sim.ts';
+import { ARENA, FORMS, SHIELD, ZONE } from '../src/rules/data.ts';
+import { createGame, mageCenter, step, zoneSpots, type State } from '../src/rules/sim.ts';
 import { PRESETS, spellCost } from '../src/rules/spell.ts';
 import { follow, newCamera, toScreen } from '../src/client/camera.ts';
 import { Fx } from '../src/client/fx.ts';
-import { ELEMENT_COLOR, arenaLook } from '../src/client/look.ts';
+import { ELEMENT_COLOR, PALETTES, arenaLook } from '../src/client/look.ts';
 import { Governor, QUALITY } from '../src/client/render/quality.ts';
 import { World3D } from '../src/client/render/world3d.ts';
 
@@ -77,6 +77,41 @@ describe('3D world', () => {
       }
       world.dispose();
     }
+  });
+
+  /** How far from a point the ribbons of one colour go, wu. */
+  const reach = (world: World3D, color: string, from: { x: number; y: number }): number => {
+    const { position, tint } = world.ribbons.mesh.geometry.attributes;
+    const c = new THREE.Color(color);
+    let far = 0;
+    for (let i = 0; i < (world.ribbons.mesh.geometry.drawRange.count / 6) * 4; i++) {
+      if (Math.abs(tint.getX(i) - c.r) > 1e-4 || Math.abs(tint.getY(i) - c.g) > 1e-4) continue;
+      far = Math.max(far, Math.hypot(position.getX(i) - from.x, ARENA.h - position.getY(i) - from.y));
+    }
+    return far;
+  };
+
+  it('draws a placed zone with its reach in the owner colour and a star where an enemy sets it off', () => {
+    const s = createGame([PRESETS[0], PRESETS[1]], 0);
+    s.zones.push({ id: 900, owner: 1, spell: { form: 'zone', element: 'fire', mods: [] }, x: 120, y: 40, arm: -1, fuse: 2, radius: 14, damage: 0, rearm: false, drift: false });
+    const world = new World3D();
+    world.update(s, new Fx(), follow(newCamera(), s.mages, SCREEN, 0), 1 / 60, STILL);
+    const at = { x: 120, y: 40 };
+    expect(Math.abs(reach(world, PALETTES[1].robe, at) - 14)).toBeLessThan(0.7);
+    expect(reach(world, PALETTES[0].robe, at)).toBe(0);
+    expect(Math.abs(reach(world, ELEMENT_COLOR.fire[2], at) - 14 * ZONE.trigger)).toBeLessThan(0.7);
+    world.dispose();
+  });
+
+  it('shows a held zone at its reach in the colour of its owner', () => {
+    const s = createGame([PRESETS[0], PRESETS[1]], 0);
+    const m = s.mages[1]; // the architect: a charged fire zone on slot 2
+    m.casting = { slot: 2, t: 0.5, need: 0, max: 1, aimX: 150, aimY: 40 };
+    const world = new World3D();
+    world.update(s, new Fx(), follow(newCamera(), s.mages, SCREEN, 0), 1 / 60, STILL);
+    const [spot] = zoneSpots(m, m.build.spells[2], 150, 40, 0.5);
+    expect(reach(world, PALETTES[1].robe, spot)).toBeCloseTo(spot.radius + 0.4, 0);
+    world.dispose();
   });
 
   it('draws projectiles, blocks, a shield and the lava where the rules have them', () => {

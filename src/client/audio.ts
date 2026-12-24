@@ -18,6 +18,9 @@ export function hitStopFor(events: readonly GameEvent[]): number {
   return stop;
 }
 
+/** The dull sound of a refused spell is only for the player who pressed the key. */
+export const audible = (events: GameEvent[], mine: readonly boolean[]): GameEvent[] => events.filter((e) => e.type !== 'fizzle' || mine[e.mage]);
+
 export class Sound {
   private ctx: AudioContext | null = null;
   private noise: AudioBuffer | null = null;

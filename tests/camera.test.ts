@@ -183,6 +183,44 @@ describe('camera', () => {
     }
   });
 
+  it('keeps both mages below the HUD during a bot match on every arena', () => {
+    const screen = { w: 1536, h: 730, top: 150 };
+    for (let arena = 0; arena < ARENAS.length; arena++) {
+      const s = createGame([PRESETS[0], PRESETS[1]], arena);
+      const bots = [createBot(0, { skill: 0.7, seed: 1 }), createBot(1, { skill: 0.7, seed: 2 })];
+      const cam = newCamera();
+      let highest = Infinity;
+      for (let i = 0; i < 60 * 40; i++) {
+        step(s, [bots[0].think(s), bots[1].think(s)]);
+        const v = follow(cam, s.mages, screen, 1 / 60);
+        expect(v.h * v.scale).toBeCloseTo(screen.h, 6);
+        for (const m of s.mages.filter((x) => x.hp > 0)) {
+          highest = Math.min(highest, toScreen(v, m.x, m.y - MAGE_BOX.h).y);
+          expect(toScreen(v, m.x, Math.min(ARENA.h, m.y)).y).toBeLessThanOrEqual(screen.h + 1e-6);
+        }
+      }
+      expect(highest).toBeGreaterThan(screen.top - 3); // the box may stick out of the arena's sky by a hair
+    }
+  });
+
+  it('gives at most half of a tiny window to the HUD', () => {
+    const v = follow(newCamera(), [{ x: 60, y: 80 }, { x: 90, y: 80 }], { w: 300, h: 100, top: 150 }, 1 / 60);
+    expect(v.scale).toBeGreaterThan(0);
+    expect(toScreen(v, 60, 80).y).toBeLessThanOrEqual(100);
+  });
+
+  it('zooms in much slower than out, so a jump there and back does not pump the picture', () => {
+    const near = [{ x: 100, y: 100 }, { x: 140, y: 100 }];
+    const far = [{ x: 60, y: 60 }, { x: 180, y: 100 }];
+    const change = (from: typeof near, to: typeof near): number => {
+      const cam = newCamera();
+      const a = follow(cam, from, FULL_HD, 1 / 60).scale;
+      for (let i = 0; i < 12; i++) follow(cam, to, FULL_HD, 1 / 60);
+      return Math.abs(Math.log((cam.view?.scale ?? 0) / a));
+    };
+    expect(change(far, near)).toBeLessThan(change(near, far) / 2);
+  });
+
   it('snaps on the first call and holds still when the mages do', () => {
     const cam = newCamera();
     const feet = [{ x: 60, y: 100 }, { x: 90, y: 100 }];

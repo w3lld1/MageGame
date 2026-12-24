@@ -1,7 +1,7 @@
 // The battle HUD: health, mana, stamina, dashes, spell slots, the clock, banners, damage numbers and the crosshair.
 // Plain HTML over the 3D picture; `slotOf` and `bannerOf` hold its logic and need no DOM.
 import { arenaOf } from '../rules/arena.ts';
-import { MAGE, ROUND, type Form } from '../rules/data.ts';
+import { ELEMENTS, MAGE, ROUND, type Element, type Form } from '../rules/data.ts';
 import type { Mage, State } from '../rules/sim.ts';
 import { NAMES, spellCost } from '../rules/spell.ts';
 import { esc } from './builder.ts';
@@ -32,6 +32,12 @@ export function slotOf(m: Mage, k: number): Slot {
   return { ready: cd <= 0 && m.mana >= cost.mana, cooling: Math.min(1, cd / cost.cooldown), text: cd > 0 ? cd.toFixed(1) : '' };
 }
 
+/** The effects on a mage and the seconds left: why it loses health, runs slowly or cannot hover. */
+export function statusesOf(m: Mage): { element: Element; text: string }[] {
+  const all: [Element, string, number][] = [['fire', 'Горит', m.burnT], ['ice', 'Замедлен', m.slowT], ['lightning', 'Без парения', m.shockT]];
+  return m.hp > 0 ? all.filter(([, , t]) => t > 0).map(([element, name, t]) => ({ element, text: `${name} ${Number(t).toFixed(1)}` })) : [];
+}
+
 /** The big words in the middle of the screen, or null during a fight. */
 export function bannerOf(s: State, labels: readonly [string, string], paused: boolean): { title: string; sub: string } | null {
   if (paused) return { title: 'Пауза', sub: 'P — продолжить, Esc — меню' };
@@ -48,7 +54,7 @@ const KEYS_P2 = [',', '.', '/', "'"];
 
 const side = (i: number): string => `
   <div class="mage-hud p${i + 1}" style="--ui:${PALETTES[i].ui}">
-    <div class="who"><b></b><span></span></div>
+    <div class="who"><b></b><span></span><div class="statuses">${ELEMENTS.map((e) => `<i class="el-${e}"></i>`).join('')}</div></div>
     <div class="bar hp"><i class="lost"></i><i class="now"></i><em></em></div>
     <div class="bar mana"><i class="now"></i></div>
     <div class="bar stamina"><i class="now"></i></div>
@@ -58,7 +64,7 @@ const side = (i: number): string => `
 export class Hud {
   private root: HTMLElement;
   /** Last written value per element and property: the DOM is touched only on a change. */
-  private memo = new Map<Element, Map<string, string>>();
+  private memo = new Map<HTMLElement | SVGElement, Map<string, string>>();
   private sides: HTMLElement[];
   private floats: HTMLElement[] = [];
 
@@ -69,7 +75,7 @@ export class Hud {
     this.sides = [...root.querySelectorAll<HTMLElement>('.mage-hud')];
   }
 
-  private set(el: Element, prop: 'text' | 'html' | 'class' | `--${string}` | 'transform' | 'opacity' | 'color', value: string): void {
+  private set(el: HTMLElement | SVGElement, prop: 'text' | 'html' | 'class' | `--${string}` | 'transform' | 'opacity' | 'color', value: string): void {
     let seen = this.memo.get(el);
     if (!seen) this.memo.set(el, seen = new Map());
     if (seen.get(prop) === value) return;
@@ -90,9 +96,14 @@ export class Hud {
     this.root.classList.toggle('hidden', !on);
   }
 
+  /** How far down the screen the HUD reaches, CSS px; 0 while it is hidden. */
+  bottom(): number {
+    return Math.max(...this.sides.map((el) => el.offsetTop + el.offsetHeight));
+  }
+
   /** Shows a state. `showAim` tells whose crosshair to draw; `p2Keyboard` gives player 2 its own key names. */
   update(s: State, labels: [string, string], view: View, fx: Fx, showAim: readonly boolean[], p2Keyboard: boolean, paused: boolean): void {
-    s.mages.forEach((m, i) => this.mage(m, this.sides[i], labels[i], i === 1 && p2Keyboard ? KEYS_P2 : KEYS));
+    s.mages.forEach((m, i) => this.mage(m, this.sides[i], labels[i], i === 1 && p2Keyboard ? KEYS_P2 : KEYS, fx.denied.filter((d) => d.mage === i).map((d) => d.slot)));
     const left = Math.max(0, Math.ceil(ROUND.length - s.time));
     this.set(this.q(this.root, '.time'), 'text', String(left));
     const pips = (n: number): string => Array.from({ length: ROUND.winsToMatch }, (_, k) => `<i class="${k < n ? 'on' : ''}"></i>`).join('');
@@ -118,6 +129,10 @@ export class Hud {
       this.set(el, 'opacity', t ? Math.min(1, t.t * 3).toFixed(2) : '0');
       if (!t) return;
       const p = toScreen(view, t.x, t.y);
+      // A shot may end beyond the edge of the picture: its note stays at the edge.
+      p.x = Math.max(70, Math.min(view.w * view.scale - 70, p.x));
+      p.y = Math.max(20, Math.min(view.h * view.scale - 20, p.y));
+      this.set(el, 'class', t.small ? 'small' : '');
       this.set(el, 'text', t.text);
       this.set(el, 'color', t.color);
       this.set(el, 'transform', `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%)`);
@@ -134,21 +149,23 @@ export class Hud {
     });
   }
 
-  private mage(m: Mage, el: HTMLElement, label: string, keys: string[]): void {
+  private mage(m: Mage, el: HTMLElement, label: string, keys: string[], denied: number[]): void {
     this.set(this.q(el, '.who b'), 'text', label);
     this.set(this.q(el, '.who span'), 'text', m.build.name);
+    const now = statusesOf(m);
+    ELEMENTS.forEach((e) => this.set(this.q(el, `.statuses .el-${e}`), 'text', now.find((x) => x.element === e)?.text ?? ''));
     const share = (v: number, max: number): string => Math.max(0, Math.min(1, v / max || 0)).toFixed(3);
     this.set(el, '--hp', share(m.hp, MAGE.hp));
     this.set(el, '--mana', share(m.mana, MAGE.mana));
     this.set(el, '--stamina', share(m.stamina, MAGE.stamina));
     this.set(this.q(el, '.hp em'), 'text', String(Math.max(0, Math.ceil(m.hp))));
-    this.set(this.q(el, '.hp'), 'class', `bar hp${m.hp <= 30 ? ' low' : ''}`);
+    this.set(this.q(el, '.hp'), 'class', `bar hp${m.hp <= 30 ? ' low' : ''}${m.hp > 0 && m.burnT > 0 ? ' burning' : ''}`);
     const max = m.build.movement === 'dash3' ? 3 : MAGE.dashCharges;
     this.set(this.q(el, '.dashes'), 'html', `${Array.from({ length: max }, (_, k) => `<i class="${k < m.dashCharges ? 'on' : ''}"></i>`).join('')}<small>рывок</small>`);
     el.querySelectorAll<HTMLElement>('.slot-box').forEach((box, k) => {
       const sp = m.build.spells[k];
       const slot = slotOf(m, k);
-      this.set(box, 'class', `slot-box${slot.ready ? ' ready' : ''}${m.casting?.slot === k ? ' casting' : ''}`);
+      this.set(box, 'class', `slot-box${slot.ready ? ' ready' : ''}${m.casting?.slot === k ? ' casting' : ''}${denied.includes(k) ? ' denied' : ''}`);
       this.set(box, '--el', ELEMENT_COLOR[sp.element][2]);
       this.set(box, '--cd', slot.cooling.toFixed(3));
       this.set(this.q(box, 'svg'), 'html', ICON[sp.form]);

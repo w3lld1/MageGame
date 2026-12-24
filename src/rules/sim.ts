@@ -116,20 +116,26 @@ export interface Block extends Rect {
   contactCd: [number, number]; // per mage
 }
 
+/** Why a pressed spell did not fire: it cools down, the mana is short, another spell is being cast, or the place is taken. */
+export type Denial = 'cooldown' | 'mana' | 'busy' | 'place';
+/** What stopped a shot: the enemy, the enemy's dash (no damage), a player's block, the arena's stone, or nothing at
+ * all; `bounce` is the stone a beam goes on from. */
+export type ShotEnd = 'mage' | 'dodge' | 'block' | 'wall' | 'air' | 'bounce';
+
 /** Things the client draws or plays a sound for. The rules never read them back. */
 export type GameEvent =
   | { type: 'cast'; mage: number; form: Spell['form']; element: Element; x: number; y: number }
-  | { type: 'fizzle'; mage: number }
+  | { type: 'fizzle'; mage: number; slot: number; why: Denial }
   | { type: 'hit'; mage: number; damage: number; element: Element | 'lava'; x: number; y: number }
   | { type: 'explode'; x: number; y: number; radius: number; element: Element }
-  | { type: 'beam'; x1: number; y1: number; x2: number; y2: number; element: Element; owner: number }
+  | { type: 'beam'; x1: number; y1: number; x2: number; y2: number; element: Element; owner: number; on: ShotEnd }
   | { type: 'reflect'; x: number; y: number; element: Element }
   | { type: 'blockHit'; x: number; y: number; element: Element }
   | { type: 'blockBreak'; block: Block }
   | { type: 'dash'; mage: number; x1: number; y1: number; x2: number; y2: number }
   | { type: 'jump'; mage: number; x: number; y: number; wall: number }
   | { type: 'land'; mage: number; x: number; y: number }
-  | { type: 'projectileEnd'; x: number; y: number; element: Element }
+  | { type: 'projectileEnd'; x: number; y: number; element: Element; owner: number; on: ShotEnd }
   | { type: 'death'; mage: number; x: number; y: number }
   | { type: 'round'; winner: number | null }
   | { type: 'match'; winner: number | null };
@@ -457,6 +463,7 @@ function enemyOf(s: State, id: number): Mage {
 function updateCasting(s: State, m: Mage, inp: Input, ev: GameEvent[]): void {
   const c = m.casting;
   if (c) {
+    deny(m, inp, c.slot, ev);
     c.t += DT;
     const spell = m.build.spells[c.slot];
     const held = inp.cast[c.slot];
@@ -470,7 +477,7 @@ function updateCasting(s: State, m: Mage, inp: Input, ev: GameEvent[]): void {
     const auto = c.need > 0 && c.t >= c.need && !spell.mods.includes('charge');
     const releasedAfterNeed = !held && c.t >= c.need;
     if (auto || releasedAfterNeed || c.t >= c.max) {
-      const power = spell.mods.includes('charge') ? clamp((c.t - c.need) / MOD_FX.chargeMax, 0, 1) : 0;
+      const power = chargeOf(c, spell);
       if (!release(s, m, spell, c.aimX, c.aimY, power, ev)) refund(m, c.slot, ev);
       m.casting = null;
     }
@@ -480,7 +487,7 @@ function updateCasting(s: State, m: Mage, inp: Input, ev: GameEvent[]): void {
     if (!inp.cast[slot] || m.prev.cast[slot]) continue;
     const spell = m.build.spells[slot];
     const cost = spellCost(spell);
-    if (m.cooldowns[slot] > 0 || m.mana < cost.mana) { ev.push({ type: 'fizzle', mage: m.id }); continue; }
+    if (m.cooldowns[slot] > 0 || m.mana < cost.mana) { ev.push({ type: 'fizzle', mage: m.id, slot, why: m.cooldowns[slot] > 0 ? 'cooldown' : 'mana' }); continue; }
     m.mana -= cost.mana;
     m.cooldowns[slot] = cost.cooldown;
     const charge = spell.mods.includes('charge');
@@ -501,7 +508,15 @@ function updateCasting(s: State, m: Mage, inp: Input, ev: GameEvent[]): void {
     } else {
       if (!release(s, m, spell, aimX, aimY, 0, ev)) refund(m, slot, ev);
     }
+    deny(m, inp, slot, ev, slot + 1);
     break;
+  }
+}
+
+/** One spell at a time: presses of other slots while `active` is being cast are lost, and the player is told so. */
+function deny(m: Mage, inp: Input, active: number, ev: GameEvent[], from = 0): void {
+  for (let slot = from; slot < 4; slot++) {
+    if (slot !== active && inp.cast[slot] && !m.prev.cast[slot]) ev.push({ type: 'fizzle', mage: m.id, slot, why: 'busy' });
   }
 }
 
@@ -516,7 +531,7 @@ function castEvent(m: Mage, spell: Spell, ev: GameEvent[]): void {
 function refund(m: Mage, slot: number, ev: GameEvent[]): void {
   m.mana = Math.min(MAGE.mana, m.mana + spellCost(m.build.spells[slot]).mana);
   m.cooldowns[slot] = 0;
-  ev.push({ type: 'fizzle', mage: m.id });
+  ev.push({ type: 'fizzle', mage: m.id, slot, why: 'place' });
 }
 
 /** Fires a spell; returns false when nothing could be placed. */
@@ -553,13 +568,11 @@ function release(s: State, m: Mage, spell: Spell, aimX: number, aimY: number, po
     const dmg = BEAM.damage * mult * (has('split') ? 0.6 : 1);
     for (const d of dirs) fireBeam(s, m, spell, c.x, c.y, d, dmg, has('bounce') ? 1 : 0, ev);
   } else if (spell.form === 'zone') {
-    const p = clampRange(c, aimX, aimY, ZONE.range);
-    const offsets = has('split') ? [-9, 9] : [0];
-    for (const off of offsets) {
+    for (const z of zoneSpots(m, spell, aimX, aimY, power)) {
       s.zones.push({
-        id: s.nextId++, owner: m.id, spell, x: clamp(p.x + off, 1, ARENA.w - 1), y: p.y,
+        id: s.nextId++, owner: m.id, spell, x: z.x, y: z.y,
         arm: ZONE.arm * (has('fast') ? MOD_FX.fastCharge : 1), fuse: ZONE.fuse,
-        radius: ZONE.radius * (has('explode') ? 1.4 : 1) * (1 + 0.4 * power), damage: ZONE.damage * mult * (has('split') ? 0.6 : 1),
+        radius: z.radius, damage: ZONE.damage * mult * (has('split') ? 0.6 : 1),
         rearm: has('bounce'), drift: has('homing'),
       });
     }
@@ -592,6 +605,18 @@ function release(s: State, m: Mage, spell: Spell, aimX: number, aimY: number, po
   return true;
 }
 
+/** The charge of a held spell, 0..1. */
+export function chargeOf(c: Casting, spell: Spell): number {
+  return spell.mods.includes('charge') ? clamp((c.t - c.need) / MOD_FX.chargeMax, 0, 1) : 0;
+}
+
+/** Where a zone spell lands and how far each zone reaches; the client draws the same circles while the spell is charged. */
+export function zoneSpots(m: Mage, spell: Spell, aimX: number, aimY: number, power: number): { x: number; y: number; radius: number }[] {
+  const p = clampRange(mageCenter(m), aimX, aimY, ZONE.range);
+  const radius = ZONE.radius * (spell.mods.includes('explode') ? 1.4 : 1) * (1 + 0.4 * power);
+  return (spell.mods.includes('split') ? [-9, 9] : [0]).map((off) => ({ x: clamp(p.x + off, 1, ARENA.w - 1), y: p.y, radius }));
+}
+
 function clampRange(c: { x: number; y: number }, x: number, y: number, range: number): { x: number; y: number } {
   const dx = x - c.x;
   const dy = y - c.y;
@@ -607,11 +632,12 @@ function fireBeam(s: State, m: Mage, spell: Spell, x: number, y: number, dir: nu
   let py = y;
   let left = BEAM.range;
   const enemy = enemyOf(s, m.id);
-  let hit = false;
+  let hit: 'mage' | 'dodge' | null = null;
   for (let seg = 0; seg <= bounces; seg++) {
     const sx = px;
     const sy = py;
-    let ended: 'wall' | 'block' | 'range' = 'range';
+    let ended: 'wall' | 'block' | 'air' = 'air';
+    let bounce = false;
     let blockHit: Block | null = null;
     while (left > 0) {
       px += dx * 0.5;
@@ -620,23 +646,24 @@ function fireBeam(s: State, m: Mage, spell: Spell, x: number, y: number, dir: nu
       if (!hit && enemy.hp > 0) {
         const r = mageRect(enemy);
         if (px > r.x - BEAM.halfWidth && px < r.x + r.w + BEAM.halfWidth && py > r.y - BEAM.halfWidth && py < r.y + r.h + BEAM.halfWidth) {
+          hit = enemy.invulnT > 0 ? 'dodge' : 'mage';
           damage(s, enemy, dmg, spell.element, ev);
-          hit = true;
         }
       }
       const solid = solidAt(s, px, py);
       if (solid) {
         blockHit = s.blocks.includes(solid as Block) ? (solid as Block) : null;
-        ended = blockHit ? 'block' : 'wall';
+        ended = blockHit ? 'block' : solid === BOUNDS ? 'air' : 'wall';
+        bounce = !blockHit && seg < bounces;
         break;
       }
     }
-    ev.push({ type: 'beam', x1: sx, y1: sy, x2: px, y2: py, element: spell.element, owner: m.id });
+    ev.push({ type: 'beam', x1: sx, y1: sy, x2: px, y2: py, element: spell.element, owner: m.id, on: hit ?? (bounce ? 'bounce' : ended) });
     if (blockHit) {
       hurtBlock(s, blockHit, dmg, spell.element, ev);
       break;
     }
-    if (ended !== 'wall' || seg === bounces) break;
+    if (!bounce) break;
     // Reflect off the wall: find which axis we crossed.
     const backX = solidAt(s, px - dx * 0.5, py);
     if (!backX) dx = -dx; else dy = -dy;
@@ -687,7 +714,7 @@ function updateProjectiles(s: State, ev: GameEvent[]): void {
 function stepProjectile(s: State, p: Projectile, ev: GameEvent[]): boolean {
   p.age += DT;
   p.life -= DT;
-  if (p.life <= 0) return endProjectile(s, p, ev);
+  if (p.life <= 0) return endProjectile(s, p, 'air', ev);
   if (p.homing) {
     const e = mageCenter(enemyOf(s, p.owner));
     const want = Math.atan2(e.y - p.y, e.x - p.x);
@@ -716,8 +743,9 @@ function stepProjectile(s: State, p: Projectile, ev: GameEvent[]): boolean {
       }
       const r = mageRect(m);
       if (distToRect(nx, ny, r) <= PROJECTILE.radius) {
+        const on = m.invulnT > 0 ? 'dodge' : 'mage';
         damage(s, m, p.damage, p.spell.element, ev);
-        return endProjectile(s, p, ev);
+        return endProjectile(s, p, on, ev);
       }
     }
     const solid = solidAt(s, nx, ny);
@@ -725,7 +753,7 @@ function stepProjectile(s: State, p: Projectile, ev: GameEvent[]): boolean {
       const block = s.blocks.includes(solid as Block) ? (solid as Block) : null;
       if (block) {
         hurtBlock(s, block, p.damage, p.spell.element, ev);
-        if (p.bounced >= p.bounces) return endProjectile(s, p, ev);
+        if (p.bounced >= p.bounces) return endProjectile(s, p, 'block', ev);
       }
       if (p.bounced < p.bounces) {
         p.bounced++;
@@ -734,7 +762,7 @@ function stepProjectile(s: State, p: Projectile, ev: GameEvent[]): boolean {
         if (!solidAt(s, nx, p.y) && !solidAt(s, p.x, ny)) { p.vx = -p.vx; p.vy = -p.vy; }
         return true;
       }
-      return endProjectile(s, p, ev);
+      return endProjectile(s, p, solid === BOUNDS ? 'air' : 'wall', ev);
     }
     p.x = nx;
     p.y = ny;
@@ -763,8 +791,8 @@ function reflect(p: Projectile, m: Mage, ev: GameEvent[]): void {
   ev.push({ type: 'reflect', x: p.x, y: p.y, element: p.spell.element });
 }
 
-function endProjectile(s: State, p: Projectile, ev: GameEvent[]): false {
-  ev.push({ type: 'projectileEnd', x: p.x, y: p.y, element: p.spell.element });
+function endProjectile(s: State, p: Projectile, on: ShotEnd, ev: GameEvent[]): false {
+  ev.push({ type: 'projectileEnd', x: p.x, y: p.y, element: p.spell.element, owner: p.owner, on });
   if (p.explode) explodeAt(s, p.owner, p.x, p.y, MOD_FX.explodeRadius, MOD_FX.explodeDamage, p.spell.element, ev);
   return false;
 }
@@ -780,7 +808,7 @@ function updateZones(s: State, ev: GameEvent[]): void {
       const d = Math.hypot(c.x - z.x, c.y - z.y);
       if (d > 0.5) { z.x += ((c.x - z.x) / d) * MOD_FX.zoneDrift * DT; z.y += ((c.y - z.y) / d) * MOD_FX.zoneDrift * DT; }
     }
-    const triggered = z.arm <= 0 && e.hp > 0 && e.invulnT <= 0 && distToRect(z.x, z.y, mageRect(e)) <= z.radius * 0.6;
+    const triggered = z.arm <= 0 && e.hp > 0 && e.invulnT <= 0 && distToRect(z.x, z.y, mageRect(e)) <= z.radius * ZONE.trigger;
     if (triggered || z.fuse <= 0) {
       explodeAt(s, z.owner, z.x, z.y, z.radius, z.damage, z.spell.element, ev);
       s.lingering.push({ id: s.nextId++, owner: z.owner, element: z.spell.element, x: z.x, y: z.y, radius: z.radius, t: ZONE.lingering, statusCd: 0 });

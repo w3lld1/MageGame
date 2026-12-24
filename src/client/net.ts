@@ -9,7 +9,7 @@ import type { Build } from '../rules/spell.ts';
 import { roomCode, type Queued } from '../rules/clean.ts';
 
 /** Raised whenever the messages change, so peers on different builds refuse each other with a clear message. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 export type NetMessage =
   | { t: 'hello'; build: Build; v: number }

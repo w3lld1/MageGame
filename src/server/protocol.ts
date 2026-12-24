@@ -4,7 +4,7 @@ import type { GameEvent, Input, State } from '../rules/sim.ts';
 import type { RoomError, Seat } from './room.ts';
 
 /** Version of the server protocol. Raised on any change of the messages. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** From a client. */
 export type ClientMessage =
