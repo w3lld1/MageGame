@@ -7,10 +7,10 @@ import { createBot, type Bot } from '../bot/bot.ts';
 import { DT } from '../rules/data.ts';
 import { NO_INPUT, createGame, step, type GameEvent, type Input, type Mage, type State } from '../rules/sim.ts';
 import { PRESETS, decodeBuild, type Build } from '../rules/spell.ts';
-import { Sound, hitStopFor } from './audio.ts';
+import { Sound, audible, hitStopFor } from './audio.ts';
 import { addEvents, matchReport, newStats, statRows, type MatchStats } from './stats.ts';
 import { allBuilds, esc, openBuilder } from './builder.ts';
-import { Fx } from './fx.ts';
+import { Fx, mineOf } from './fx.ts';
 import { blend, positions } from './interp.ts';
 import { Hud, bannerOf } from './hud.ts';
 import { Keys } from './input.ts';
@@ -121,7 +121,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
   if (battle?.net && battle.net !== net) battle.net.link.close();
   // Keep the guest's input numbers growing across a rematch: the host drops numbers it has already seen.
   if (net) Object.assign(net, { ...newNet(net.role, net.link), pred: { ...newPrediction(), seq: net.pred.seq } });
-  const mine = mode === 'hotseat' ? [true, true] : mode === 'demo' ? [false, false] : [net?.role !== 'guest', net?.role === 'guest'];
+  const mine = mineOf(mode, net?.role);
   const fx = new Fx(mine);
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
@@ -442,9 +442,6 @@ function showError(e: unknown): void {
     <button id="back" class="big">${again ? 'Обновить страницу' : 'В меню'}</button></div>`;
   overlay.querySelector('#back')?.addEventListener('click', () => { if (again) location.reload(); else showMenu(); });
 }
-
-/** The dull sound of a refused spell is only for the player who pressed the key. */
-const audible = (events: GameEvent[], mine: readonly boolean[]): GameEvent[] => events.filter((e) => e.type !== 'fizzle' || mine[e.mage]);
 
 let last = performance.now();
 let acc = 0;

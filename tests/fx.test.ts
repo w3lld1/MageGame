@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Fx } from '../src/client/fx.ts';
+import { Fx, mineOf } from '../src/client/fx.ts';
 import { PRESETS } from '../src/rules/spell.ts';
+import { audible } from '../src/client/audio.ts';
 import { createGame, type GameEvent, type ShotEnd } from '../src/rules/sim.ts';
 
 const s = createGame([PRESETS[0], PRESETS[1]], 0);
@@ -81,6 +82,38 @@ describe('Fx notes', () => {
     expect(fx.denied).toMatchObject([{ mage: 0, slot: 3 }]);
     for (let i = 0; i < 30; i++) fx.update(1 / 60);
     expect(fx.denied).toEqual([]);
+  });
+
+  it('a beam that bounced is explained only where it ended', () => {
+    const beam = (on: ShotEnd): GameEvent => ({ type: 'beam', x1: 0, y1: 0, x2: 50, y2: 50, element: 'ice', owner: 0, on });
+    expect(texts([beam('bounce'), beam('wall')])).toEqual(['в камень']);
+  });
+
+  it('two players at one computer do not erase each other\'s notes', () => {
+    expect(texts([{ type: 'fizzle', mage: 0, slot: 0, why: 'mana' }, { type: 'fizzle', mage: 1, slot: 0, why: 'busy' }, end(0, 'wall'), end(1, 'wall')], [true, true]))
+      .toEqual(['мало маны', 'идёт другое заклинание', 'в камень', 'в камень']);
+  });
+
+  it('knows whose spells to explain, and lets only those sound refused', () => {
+    expect(mineOf('bot')).toEqual([true, false]);
+    expect(mineOf('hotseat')).toEqual([true, true]);
+    expect(mineOf('demo')).toEqual([false, false]);
+    expect(mineOf('online', 'host')).toEqual([true, false]);
+    expect(mineOf('online', 'guest')).toEqual([false, true]);
+    const no = (mage: number): GameEvent => ({ type: 'fizzle', mage, slot: 0, why: 'mana' });
+    expect(audible([no(0), no(1), hit(5)], [false, true])).toEqual([no(1), hit(5)]);
+  });
+
+  it('lava and burning are counted apart, a bad number is skipped and a new round starts from zero', () => {
+    const fx = new Fx();
+    const tick = (damage: number, element: 'fire' | 'lava'): void => fx.consume([{ ...hit(damage), element }], s);
+    tick(Number.NaN, 'fire');
+    for (let i = 0; i < 11; i++) { tick(0.92, 'lava'); tick(0.1, 'fire'); }
+    expect(fx.texts.map((t) => t.text)).toEqual(['-10']);
+    for (let i = 0; i < 18; i++) tick(0.1, 'fire');
+    fx.consume([{ type: 'round', winner: 0 }], s);
+    for (let i = 0; i < 18; i++) tick(0.1, 'fire');
+    expect(fx.texts).toHaveLength(1);
   });
 
   it('ignores a reason that a broken snapshot made up', () => {

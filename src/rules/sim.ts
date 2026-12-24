@@ -118,8 +118,9 @@ export interface Block extends Rect {
 
 /** Why a pressed spell did not fire: it cools down, the mana is short, another spell is being cast, or the place is taken. */
 export type Denial = 'cooldown' | 'mana' | 'busy' | 'place';
-/** What stopped a shot: the enemy, the enemy's dash (no damage), a player's block, the arena's stone, or nothing at all. */
-export type ShotEnd = 'mage' | 'dodge' | 'block' | 'wall' | 'air';
+/** What stopped a shot: the enemy, the enemy's dash (no damage), a player's block, the arena's stone, or nothing at
+ * all; `bounce` is the stone a beam goes on from. */
+export type ShotEnd = 'mage' | 'dodge' | 'block' | 'wall' | 'air' | 'bounce';
 
 /** Things the client draws or plays a sound for. The rules never read them back. */
 export type GameEvent =
@@ -657,7 +658,7 @@ function fireBeam(s: State, m: Mage, spell: Spell, x: number, y: number, dir: nu
         break;
       }
     }
-    ev.push({ type: 'beam', x1: sx, y1: sy, x2: px, y2: py, element: spell.element, owner: m.id, on: hit ?? (bounce ? 'air' : ended) });
+    ev.push({ type: 'beam', x1: sx, y1: sy, x2: px, y2: py, element: spell.element, owner: m.id, on: hit ?? (bounce ? 'bounce' : ended) });
     if (blockHit) {
       hurtBlock(s, blockHit, dmg, spell.element, ev);
       break;

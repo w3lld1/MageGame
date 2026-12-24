@@ -196,7 +196,7 @@ describe('camera', () => {
         expect(v.h * v.scale).toBeCloseTo(screen.h, 6);
         for (const m of s.mages.filter((x) => x.hp > 0)) {
           highest = Math.min(highest, toScreen(v, m.x, m.y - MAGE_BOX.h).y);
-          expect(toScreen(v, m.x, m.y).y).toBeLessThanOrEqual(Math.max(screen.h, toScreen(v, m.x, ARENA.h).y) + 1e-6);
+          expect(toScreen(v, m.x, Math.min(ARENA.h, m.y)).y).toBeLessThanOrEqual(screen.h + 1e-6);
         }
       }
       expect(highest).toBeGreaterThan(screen.top - 3); // the box may stick out of the arena's sky by a hair

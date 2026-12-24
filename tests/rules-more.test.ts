@@ -330,8 +330,8 @@ describe('what a shot ended on', () => {
       expect(shoot(spell, () => {}, outside)).toEqual(['air']);
     });
   }
-  it('a beam that bounces off stone reports the stone only at its end', () => {
-    expect(shoot({ form: 'beam', element: 'fire', mods: ['bounce'] }, () => {}, down)[0]).toBe('air');
+  it('a beam that bounces off stone says so, and only its last part ends on something', () => {
+    expect(shoot({ form: 'beam', element: 'fire', mods: ['bounce'] }, () => {}, down)).toEqual(['bounce', 'wall']);
   });
 });
 

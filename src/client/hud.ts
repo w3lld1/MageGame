@@ -35,7 +35,7 @@ export function slotOf(m: Mage, k: number): Slot {
 /** The effects on a mage and the seconds left: why it loses health, runs slowly or cannot hover. */
 export function statusesOf(m: Mage): { element: Element; text: string }[] {
   const all: [Element, string, number][] = [['fire', 'Горит', m.burnT], ['ice', 'Замедлен', m.slowT], ['lightning', 'Без парения', m.shockT]];
-  return m.hp > 0 ? all.filter(([, , t]) => t > 0).map(([element, name, t]) => ({ element, text: `${name} ${t.toFixed(1)}` })) : [];
+  return m.hp > 0 ? all.filter(([, , t]) => t > 0).map(([element, name, t]) => ({ element, text: `${name} ${Number(t).toFixed(1)}` })) : [];
 }
 
 /** The big words in the middle of the screen, or null during a fight. */

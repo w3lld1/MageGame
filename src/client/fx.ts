@@ -52,6 +52,8 @@ export interface FloatText {
   t: number;
   /** A note in small letters: why nothing happened, or damage over time. */
   small?: boolean;
+  /** Whose shot or spell a note is about. */
+  mage?: number;
 }
 
 /** A spell slot whose press did nothing: the HUD shakes it for `t` more seconds. */
@@ -63,6 +65,11 @@ const DENIAL: Record<Denial, string> = { cooldown: 'перезарядка', man
 const SHOT: Partial<Record<ShotEnd, string>> = { block: 'в блок', wall: 'в камень', dodge: 'уворот', air: 'мимо' };
 const noteOf = (notes: Partial<Record<string, string>>, key: string): string | undefined => (Object.hasOwn(notes, key) ? notes[key] : undefined);
 const NOTE_COLOR = '#dfe6f5';
+/** Which mages are played on this computer. */
+export function mineOf(mode: 'bot' | 'hotseat' | 'demo' | 'online', role?: 'host' | 'guest'): [boolean, boolean] {
+  if (mode === 'online') return [role === 'host', role === 'guest'];
+  return [mode !== 'demo', mode === 'hotseat'];
+}
 /** Burning and lava hurt a little every step: their damage is shown in portions of this size. */
 const PORTION = { burn: 3, lava: 10 } as const;
 
@@ -82,8 +89,8 @@ export class Fx {
   denied: Denied[] = [];
   shake = 0;
   private seed = 12345;
-  /** Damage over time not shown yet, per mage. */
-  private ticking = [0, 0];
+  /** Damage over time not shown yet, by mage and element. */
+  private ticking = new Map<string, number>();
 
   /** Whose misses and refused spells to explain: the mages played on this computer. */
   private readonly mine: readonly boolean[];
@@ -128,8 +135,8 @@ export class Fx {
     if (!this.mine[e.owner] || !text) return;
     // The blast at the end of a shot may still hurt; the two halves of a split shot need one note.
     if (events.some((h) => h.type === 'hit' && h.mage !== e.owner && h.damage >= 1)) return;
-    if (this.texts.some((t) => t.text === text && t.t > 0.75)) return;
-    this.texts.push({ x, y: y - 6, text, color: NOTE_COLOR, t: 0.9, small: true });
+    if (this.texts.some((t) => t.mage === e.owner && t.text === text && t.t > 0.75)) return;
+    this.texts.push({ x, y: y - 6, text, color: NOTE_COLOR, t: 0.9, small: true, mage: e.owner });
   }
 
   /** Feeds the events of one tick. */
@@ -144,12 +151,12 @@ export class Fx {
             // A hot core that barely moves: it lights the point of impact.
             this.spark(e.x, e.y, e.element, 2, 4, { max: 0.4, heat: 2.5, drag: 6 });
             this.shake = Math.max(this.shake, Math.min(1.2, e.damage / 18));
-          } else {
-            this.ticking[e.mage] += e.damage;
-            if (this.ticking[e.mage] >= (e.element === 'lava' ? PORTION.lava : PORTION.burn)) {
-              this.texts.push({ x: e.x, y: e.y - 18, text: `-${Math.round(this.ticking[e.mage])}`, color: ELEMENT_COLOR[e.element][2], t: 0.8, small: true });
-              this.ticking[e.mage] = 0;
-            }
+          } else if (e.damage > 0) {
+            const key = `${e.mage} ${e.element}`;
+            const sum = (this.ticking.get(key) ?? 0) + e.damage;
+            const full = sum >= (e.element === 'lava' ? PORTION.lava : PORTION.burn);
+            this.ticking.set(key, full ? 0 : sum);
+            if (full) this.texts.push({ x: e.x, y: e.y - 18, text: `-${Math.round(sum)}`, color: ELEMENT_COLOR[e.element][2], t: 0.8, small: true });
           }
           break;
         }
@@ -212,11 +219,14 @@ export class Fx {
           if (!this.mine[e.mage] || !text || !m) break;
           const c = mageCenter(m);
           // One reason at a time: hammering a key must not pile them up.
-          this.texts = this.texts.filter((t) => !Object.values(DENIAL).includes(t.text));
-          this.texts.push({ x: c.x, y: c.y - 20, text, color: NOTE_COLOR, t: 0.9, small: true });
+          this.texts = this.texts.filter((t) => t.mage !== e.mage || !Object.values(DENIAL).includes(t.text));
+          this.texts.push({ x: c.x, y: c.y - 20, text, color: NOTE_COLOR, t: 0.9, small: true, mage: e.mage });
           this.denied = [...this.denied.filter((d) => d.mage !== e.mage || d.slot !== e.slot), { mage: e.mage, slot: e.slot, t: 0.35 }];
           break;
         }
+        case 'round':
+          this.ticking.clear();
+          break;
         case 'death': {
           const m = s.mages[e.mage];
           const c = mageCenter(m);
