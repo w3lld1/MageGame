@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Fx } from '../src/client/fx.ts';
 import { PRESETS } from '../src/rules/spell.ts';
-import { createGame } from '../src/rules/sim.ts';
+import { createGame, type GameEvent, type ShotEnd } from '../src/rules/sim.ts';
 
 const s = createGame([PRESETS[0], PRESETS[1]], 0);
 const hit = (damage: number) => ({ type: 'hit' as const, mage: 1, damage, element: 'fire' as const, x: 120, y: 60 });
@@ -47,5 +47,56 @@ describe('Fx hit', () => {
     fx.consume([hit(0.5)], s);
     expect(fx.particles).toHaveLength(0);
     expect(fx.waves).toHaveLength(0);
+  });
+});
+
+describe('Fx notes', () => {
+  const end = (owner: number, on: ShotEnd): GameEvent => ({ type: 'projectileEnd', x: 50, y: 50, element: 'ice', owner, on });
+  const texts = (events: GameEvent[], mine = [true, false]): string[] => {
+    const fx = new Fx(mine);
+    fx.consume(events, s);
+    return fx.texts.map((t) => t.text);
+  };
+
+  it('says where the own shot went, and nothing about the shots of the other player', () => {
+    expect(texts([end(0, 'block')])).toEqual(['в блок']);
+    expect(texts([end(0, 'wall')])).toEqual(['в камень']);
+    expect(texts([end(0, 'dodge')])).toEqual(['уворот']);
+    expect(texts([end(0, 'air')])).toEqual(['мимо']);
+    expect(texts([end(0, 'mage')])).toEqual([]);
+    expect(texts([end(1, 'block')])).toEqual([]);
+    expect(texts([end(0, 'block')], [false, false])).toEqual([]);
+  });
+
+  it('two halves of a split shot give one note; a blast that hurt gives only the damage', () => {
+    expect(texts([end(0, 'wall'), end(0, 'wall')])).toEqual(['в камень']);
+    expect(texts([end(0, 'wall'), hit(8)])).toEqual(['-8']);
+  });
+
+  it('a refused spell names the latest reason, marks its slot for a moment and stays quiet for the other player', () => {
+    const fx = new Fx([true, false]);
+    fx.consume([{ type: 'fizzle', mage: 0, slot: 3, why: 'busy' }], s);
+    fx.consume([{ type: 'fizzle', mage: 0, slot: 3, why: 'mana' }, { type: 'fizzle', mage: 1, slot: 0, why: 'cooldown' }], s);
+    expect(fx.texts.map((t) => t.text)).toEqual(['мало маны']);
+    expect(fx.denied).toMatchObject([{ mage: 0, slot: 3 }]);
+    for (let i = 0; i < 30; i++) fx.update(1 / 60);
+    expect(fx.denied).toEqual([]);
+  });
+
+  it('ignores a reason that a broken snapshot made up', () => {
+    const odd = [{ type: 'fizzle', mage: 0, slot: 0, why: 'constructor' }, { type: 'fizzle', mage: 7, slot: 0, why: 'mana' }, end(0, 'toString' as ShotEnd)] as unknown as GameEvent[];
+    expect(texts(odd)).toEqual([]);
+  });
+
+  it('adds burning up to small numbers that together are the health lost', () => {
+    const fx = new Fx();
+    let shown = 0;
+    for (let i = 0; i < 120; i++) {
+      const before = fx.texts.length;
+      fx.consume([hit(5 / 60)], s);
+      if (fx.texts.length > before) { expect(fx.texts.at(-1)?.small).toBe(true); shown -= Number(fx.texts.at(-1)?.text); }
+    }
+    expect(shown).toBeGreaterThanOrEqual(7);
+    expect(shown).toBeLessThanOrEqual(10);
   });
 });

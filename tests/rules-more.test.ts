@@ -3,7 +3,7 @@ import { rng } from '../src/bot/bot.ts';
 import { simulateMatch } from '../src/bot/match.ts';
 import { BLOCK, DT, MAGE, ROUND, ROW, ZONE } from '../src/rules/data.ts';
 import { randomBuild } from '../src/rules/random-build.ts';
-import { NO_INPUT, createGame, step, type Input, type State } from '../src/rules/sim.ts';
+import { NO_INPUT, chargeOf, createGame, step, zoneSpots, type GameEvent, type Input, type State } from '../src/rules/sim.ts';
 import { PRESETS, decodeBuild, spellCost, validateBuild, type Build, type Spell } from '../src/rules/spell.ts';
 
 const center = (s: State, i: number): { aimX: number; aimY: number } => ({ aimX: s.mages[i].x, aimY: s.mages[i].y - MAGE.hitH / 2 });
@@ -257,5 +257,103 @@ describe('online input from the peer', () => {
     expect(isSnapshot({ t: 'snap', state: { ...state, round: '<img src=x onerror=alert(1)>' }, events: [] })).toBe(false);
     expect(isSnapshot({ t: 'in', state, events: [] })).toBe(false);
     expect(isSnapshot(null)).toBe(false);
+  });
+});
+
+describe('why a spell did not fire', () => {
+  const press = (s: State, slots: number[]): GameEvent[] => {
+    const i = idle(s);
+    i[0] = { ...i[0], cast: [0, 1, 2, 3].map((k) => slots.includes(k)) as Input['cast'] };
+    return step(s, i);
+  };
+  const refused = (ev: GameEvent[]): GameEvent[] => ev.filter((e) => e.type === 'fizzle' && e.mage === 0);
+
+  it('a shield pressed while the beam charges is refused as busy, once, and costs nothing', () => {
+    const s = fight(); // sniper: beam on slot 0, shield on slot 3
+    face(s);
+    press(s, [0]);
+    const mana = s.mages[0].mana;
+    expect(refused(press(s, [0, 3]))).toEqual([{ type: 'fizzle', mage: 0, slot: 3, why: 'busy' }]);
+    expect(refused(press(s, [0, 3]))).toEqual([]);
+    expect(s.mages[0].cooldowns[3]).toBe(0);
+    expect(s.mages[0].shieldT).toBe(0);
+    expect(s.mages[0].mana).toBeGreaterThan(mana);
+  });
+  it('of two spells pressed in one tick the first fires and the second is refused as busy', () => {
+    const s = fight();
+    face(s);
+    const ev = press(s, [2, 3]);
+    expect(ev.filter((e) => e.type === 'cast')).toHaveLength(1);
+    expect(refused(ev)).toEqual([{ type: 'fizzle', mage: 0, slot: 3, why: 'busy' }]);
+  });
+  it('tells a cooldown from missing mana', () => {
+    const s = fight();
+    face(s);
+    s.mages[0].cooldowns[2] = 1;
+    expect(refused(press(s, [2]))).toEqual([{ type: 'fizzle', mage: 0, slot: 2, why: 'cooldown' }]);
+    s.mages[0].mana = 0;
+    expect(refused(press(s, [3]))).toEqual([{ type: 'fizzle', mage: 0, slot: 3, why: 'mana' }]);
+  });
+  it('a block on top of the enemy is refused because of the place', () => {
+    const s = fight();
+    face(s);
+    expect(refused(press(s, [1]))).toEqual([{ type: 'fizzle', mage: 0, slot: 1, why: 'place' }]);
+  });
+});
+
+describe('what a shot ended on', () => {
+  type Shot = Extract<GameEvent, { type: 'beam' | 'projectileEnd' }>;
+  /** Fires slot 0 at `aim` and gives the ends of the shots of mage 0. */
+  const shoot = (spell: Spell, prepare: (s: State) => void, aim?: { aimX: number; aimY: number }): string[] => {
+    const s = fight(withSpell(PRESETS[0], spell));
+    face(s);
+    prepare(s);
+    const ends: string[] = [];
+    for (let t = 0; t < 200; t++) {
+      const i = idle(s);
+      i[0] = { ...i[0], ...(aim ?? {}), cast: [t === 0, false, false, false] };
+      ends.push(...step(s, i).filter((e): e is Shot => (e.type === 'beam' || e.type === 'projectileEnd') && e.owner === 0).map((e) => e.on));
+    }
+    return ends;
+  };
+  const wall = (s: State): void => { s.blocks.push({ id: 99, owner: 1, element: 'ice', x: 118, y: 30 * ROW, w: 4, h: 20 * ROW, hp: 500, maxHp: 500, life: 8, explode: false, drift: false, contactCd: [0, 0] }); };
+  const down = { aimX: 107, aimY: 119 };
+  const outside = { aimX: -500, aimY: 50 * ROW - MAGE.hitH / 2 };
+
+  for (const form of ['beam', 'projectile'] as const) {
+    const spell: Spell = { form, element: 'fire', mods: [] };
+    it(`${form}: the enemy, a dash, a block, stone, the edge of the arena`, () => {
+      expect(shoot(spell, () => {})).toEqual(['mage']);
+      expect(shoot(spell, (s) => { s.mages[1].invulnT = 5; })).toEqual(['dodge']);
+      expect(shoot(spell, wall)).toEqual(['block']);
+      expect(shoot(spell, () => {}, down)).toEqual(['wall']);
+      expect(shoot(spell, () => {}, outside)).toEqual(['air']);
+    });
+  }
+  it('a beam that bounces off stone reports the stone only at its end', () => {
+    expect(shoot({ form: 'beam', element: 'fire', mods: ['bounce'] }, () => {}, down)[0]).toBe('air');
+  });
+});
+
+describe('zone preview', () => {
+  it('a charged zone lands exactly where and as large as zoneSpots says', () => {
+    const spell: Spell = { form: 'zone', element: 'fire', mods: ['charge', 'split'] };
+    const s = fight(withSpell(PRESETS[0], spell));
+    face(s);
+    let shown: ReturnType<typeof zoneSpots> = [];
+    for (let t = 0; t < 40 && !s.zones.length; t++) {
+      const i = idle(s);
+      i[0] = { ...i[0], aimX: 125, aimY: 20, cast: [t < 30, false, false, false] };
+      step(s, i);
+      const c = s.mages[0].casting;
+      if (c) shown = zoneSpots(s.mages[0], spell, c.aimX, c.aimY, chargeOf(c, spell));
+    }
+    expect(s.zones).toHaveLength(2);
+    s.zones.forEach((z, k) => {
+      expect(z.x).toBeCloseTo(shown[k].x, 6);
+      expect(z.y).toBeCloseTo(shown[k].y, 6);
+      expect(Math.abs(z.radius - shown[k].radius)).toBeLessThan(0.1);
+      expect(z.radius).toBeGreaterThan(ZONE.radius);
+    });
   });
 });

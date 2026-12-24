@@ -2,7 +2,7 @@
 // They are fed by the GameEvents of the rules and never change the game.
 import { ARENA, type Element } from '../rules/data.ts';
 import { ELEMENT_COLOR } from './look.ts';
-import { mageCenter, type GameEvent, type State } from '../rules/sim.ts';
+import { mageCenter, type Denial, type GameEvent, type ShotEnd, type State } from '../rules/sim.ts';
 
 export interface Particle {
   x: number; // world units
@@ -28,6 +28,8 @@ export interface Flash {
   x2: number;
   y2: number;
   element: Element;
+  /** What the beam ended on. */
+  on: ShotEnd;
   t: number;
 }
 
@@ -48,7 +50,21 @@ export interface FloatText {
   text: string;
   color: string;
   t: number;
+  /** A note in small letters: why nothing happened, or damage over time. */
+  small?: boolean;
 }
+
+/** A spell slot whose press did nothing: the HUD shakes it for `t` more seconds. */
+export interface Denied { mage: number; slot: number; t: number }
+
+/** Why a spell did not fire. Read with `noteOf`: online the reason comes from the other browser. */
+const DENIAL: Record<Denial, string> = { cooldown: 'перезарядка', mana: 'мало маны', busy: 'идёт другое заклинание', place: 'здесь не поставить' };
+/** Where a shot without damage went. */
+const SHOT: Partial<Record<ShotEnd, string>> = { block: 'в блок', wall: 'в камень', dodge: 'уворот', air: 'мимо' };
+const noteOf = (notes: Partial<Record<string, string>>, key: string): string | undefined => (Object.hasOwn(notes, key) ? notes[key] : undefined);
+const NOTE_COLOR = '#dfe6f5';
+/** Burning and lava hurt a little every step: their damage is shown in portions of this size. */
+const PORTION = { burn: 3, lava: 10 } as const;
 
 export interface Ghost {
   mage: number;
@@ -63,8 +79,18 @@ export class Fx {
   waves: Wave[] = [];
   texts: FloatText[] = [];
   ghosts: Ghost[] = [];
+  denied: Denied[] = [];
   shake = 0;
   private seed = 12345;
+  /** Damage over time not shown yet, per mage. */
+  private ticking = [0, 0];
+
+  /** Whose misses and refused spells to explain: the mages played on this computer. */
+  private readonly mine: readonly boolean[];
+
+  constructor(mine: readonly boolean[] = [false, false]) {
+    this.mine = mine;
+  }
 
   rand(): number {
     this.seed = (this.seed * 1103515245 + 12345) & 0x7fffffff;
@@ -96,6 +122,16 @@ export class Fx {
     }
   }
 
+  /** A shot of `owner` ended: says where it went when it hurt nobody. */
+  private shotNote(e: { owner: number; on: ShotEnd }, x: number, y: number, events: readonly GameEvent[]): void {
+    const text = noteOf(SHOT, e.on);
+    if (!this.mine[e.owner] || !text) return;
+    // The blast at the end of a shot may still hurt; the two halves of a split shot need one note.
+    if (events.some((h) => h.type === 'hit' && h.mage !== e.owner && h.damage >= 1)) return;
+    if (this.texts.some((t) => t.text === text && t.t > 0.75)) return;
+    this.texts.push({ x, y: y - 6, text, color: NOTE_COLOR, t: 0.9, small: true });
+  }
+
   /** Feeds the events of one tick. */
   consume(events: GameEvent[], s: State): void {
     for (const e of events) {
@@ -108,22 +144,28 @@ export class Fx {
             // A hot core that barely moves: it lights the point of impact.
             this.spark(e.x, e.y, e.element, 2, 4, { max: 0.4, heat: 2.5, drag: 6 });
             this.shake = Math.max(this.shake, Math.min(1.2, e.damage / 18));
+          } else {
+            this.ticking[e.mage] += e.damage;
+            if (this.ticking[e.mage] >= (e.element === 'lava' ? PORTION.lava : PORTION.burn)) {
+              this.texts.push({ x: e.x, y: e.y - 18, text: `-${Math.round(this.ticking[e.mage])}`, color: ELEMENT_COLOR[e.element][2], t: 0.8, small: true });
+              this.ticking[e.mage] = 0;
+            }
           }
           break;
         }
         case 'explode':
-          this.spark(e.x, e.y, e.element, 70, e.radius * 5, { max: 0.7 });
-          this.spark(e.x, e.y, e.element, 20, e.radius * 1.5, { max: 0.9, heat: 2 });
+          this.spark(e.x, e.y, e.element, 40, e.radius * 5, { max: 0.6 });
+          this.spark(e.x, e.y, e.element, 10, e.radius * 1.5, { max: 0.9, heat: 2 });
           this.wave(e.x, e.y, e.radius * 1.25, e.element, 0.45);
           this.shake = Math.max(this.shake, 0.8);
           break;
         case 'beam':
           this.flashes.push({ ...e, t: 0.28 });
-          for (let k = 0; k < 40; k++) {
+          for (let k = 0; k < 24; k++) {
             const f = this.rand();
             this.spark(e.x1 + (e.x2 - e.x1) * f, e.y1 + (e.y2 - e.y1) * f, e.element, 1, 20, { max: 0.45 });
           }
-          this.shake = Math.max(this.shake, 0.4);
+          this.shotNote(e, e.x2, e.y2, events);
           break;
         case 'reflect':
           this.spark(e.x, e.y, e.element, 25, 50, { max: 0.4 });
@@ -160,8 +202,21 @@ export class Fx {
           }
           break;
         case 'projectileEnd':
-          this.spark(e.x, e.y, e.element, 14, 30, { max: 0.4 });
+          // A shot that hurt nobody ends small, so a hit stands out.
+          this.spark(e.x, e.y, e.element, e.on === 'mage' ? 14 : 6, 30, { max: 0.4 });
+          this.shotNote(e, e.x, e.y, events);
           break;
+        case 'fizzle': {
+          const text = noteOf(DENIAL, e.why);
+          const m = s.mages[e.mage];
+          if (!this.mine[e.mage] || !text || !m) break;
+          const c = mageCenter(m);
+          // One reason at a time: hammering a key must not pile them up.
+          this.texts = this.texts.filter((t) => !Object.values(DENIAL).includes(t.text));
+          this.texts.push({ x: c.x, y: c.y - 20, text, color: NOTE_COLOR, t: 0.9, small: true });
+          this.denied = [...this.denied.filter((d) => d.mage !== e.mage || d.slot !== e.slot), { mage: e.mage, slot: e.slot, t: 0.35 }];
+          break;
+        }
         case 'death': {
           const m = s.mages[e.mage];
           const c = mageCenter(m);
@@ -249,6 +304,8 @@ export class Fx {
     this.waves = this.waves.filter((w) => w.t > 0);
     for (const t of this.texts) { t.t -= dt; t.y -= 14 * dt; }
     this.texts = this.texts.filter((t) => t.t > 0);
+    for (const d of this.denied) d.t -= dt;
+    this.denied = this.denied.filter((d) => d.t > 0);
     for (const g of this.ghosts) g.t -= dt;
     this.ghosts = this.ghosts.filter((g) => g.t > 0);
     this.shake = Math.max(0, this.shake - dt * 4);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bannerOf, slotOf } from '../src/client/hud.ts';
+import { bannerOf, slotOf, statusesOf } from '../src/client/hud.ts';
 import { createGame } from '../src/rules/sim.ts';
 import { PRESETS, spellCost } from '../src/rules/spell.ts';
 
@@ -19,6 +19,16 @@ describe('hud', () => {
     m.cooldowns[0] = 0;
     m.mana = cost.mana - 1;
     expect(slotOf(m, 0)).toEqual({ ready: false, cooling: 0, text: '' });
+  });
+
+  it('names the effects on a living mage with the seconds left', () => {
+    const m = game().mages[0];
+    expect(statusesOf(m)).toEqual([]);
+    m.burnT = 1.44;
+    m.shockT = 0.5;
+    expect(statusesOf(m)).toEqual([{ element: 'fire', text: 'Горит 1.4' }, { element: 'lightning', text: 'Без парения 0.5' }]);
+    m.hp = 0;
+    expect(statusesOf(m)).toEqual([]);
   });
 
   it('announces the round, the winner of a round and of the match, a draw and a pause', () => {

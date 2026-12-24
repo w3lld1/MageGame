@@ -11,7 +11,7 @@ describe('match stats', () => {
       { type: 'cast', mage: 0, form: 'projectile', element: 'fire', x: 0, y: 0 },
       { type: 'cast', mage: 0, form: 'zone', element: 'ice', x: 0, y: 0 },
       { type: 'hit', mage: 1, damage: 15, element: 'fire', x: 0, y: 0 },
-      { type: 'fizzle', mage: 1 },
+      { type: 'fizzle', mage: 1, slot: 0, why: 'mana' },
     ]);
     addEvents(st, [
       { type: 'cast', mage: 1, form: 'beam', element: 'lightning', x: 0, y: 0 },

@@ -70,12 +70,16 @@ body:has(#overlay:not(.hidden) .after) .banner { display: none; }
 .p2 .who { flex-direction: row-reverse; } .p2 .slots { justify-content: flex-end; } .p2 .dashes { order: -1; }
 .who { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; }
 .who b { font: 700 23px var(--display); color: var(--ui); } .who span { color: #c3cbdc; font-size: 14px; }
+.statuses { display: flex; gap: 6px; margin-left: auto; } .p2 .statuses { margin: 0 auto 0 0; }
+.statuses i { font: 600 13px/19px var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 8px; border-radius: 99px; color: var(--el); background: rgba(9, 12, 26, .8); box-shadow: inset 0 0 0 1px var(--el); } .statuses i:empty { display: none; }
+.statuses .el-fire { --el: var(--fire); } .statuses .el-ice { --el: var(--ice); } .statuses .el-lightning { --el: var(--lightning); }
 .bar { position: relative; height: 7px; margin-bottom: 5px; border-radius: 4px; background: rgba(6, 9, 20, .62); overflow: hidden; box-shadow: 0 0 0 1px rgba(255, 255, 255, .12); transform: scaleX(var(--flow)); }
 .bar i { position: absolute; inset: 0; border-radius: inherit; transform-origin: left; }
 .bar em { position: absolute; left: 10px; top: 0; font: 700 13px/20px var(--text); transform: scaleX(var(--flow)); }
 .hp { height: 20px; border-radius: 6px; }
 .hp .now { background: linear-gradient(180deg, #ff9a8c, #e63a46 45%, #a81c30); transform: scaleX(var(--hp)); }
 .hp .lost { background: #ffe3b0; transform: scaleX(var(--hp)); transition: transform .55s .25s ease-out; }
+.hp.burning { box-shadow: 0 0 0 1.5px var(--fire), 0 0 14px var(--fire); }
 .hp.low { animation: low .6s infinite alternate; } @keyframes low { to { box-shadow: 0 0 0 1px #ff6b6b, 0 0 18px #ff3b3b; } }
 .mana .now { background: linear-gradient(180deg, #a8dcff, #3f8bf0); transform: scaleX(var(--mana)); }
 .stamina { width: 72%; height: 5px; } .p2 .stamina { margin-left: 28%; }
@@ -85,6 +89,7 @@ body:has(#overlay:not(.hidden) .after) .banner { display: none; }
 .slot-box svg { position: absolute; inset: 11px; fill: none; stroke: var(--el); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; opacity: .4; }
 .slot-box.ready { border-color: var(--el); box-shadow: 0 0 14px -3px var(--el), inset 0 0 14px -7px var(--el); } .slot-box.ready svg { opacity: 1; }
 .slot-box.casting { box-shadow: 0 0 22px var(--el); }
+.slot-box.denied { border-color: #ff6b6b; box-shadow: 0 0 14px #ff3b3b; animation: denied .12s 2 alternate; } @keyframes denied { from { transform: translateX(-3px); } to { transform: translateX(3px); } }
 .slot-box u { position: absolute; inset: 0; border-radius: 10px; background: conic-gradient(rgba(4, 6, 16, .78) calc(var(--cd) * 360deg), transparent 0); }
 .slot-box em { position: absolute; inset: 0; font: 700 16px/50px var(--text); text-align: center; color: #fff; }
 .slot-box kbd { position: absolute; top: 55px; left: -8px; right: -8px; text-align: center; font: 600 12px/1.1 var(--text); color: #fff; }
@@ -105,7 +110,10 @@ body:has(#overlay:not(.hidden) .after) .banner { display: none; }
 .banner h1 { margin: 0; font: 700 62px/1.1 var(--display); color: #fff2d6; text-shadow: 0 0 30px rgba(255, 170, 70, .6); } .banner p { margin: 6px 0 0; font-size: 19px; color: var(--acc); min-height: 1.5em; }
 .floats span, .aim { position: absolute; left: 0; top: 0; will-change: transform; }
 .floats span { font: 700 34px var(--display); font-variant-numeric: lining-nums; text-shadow: 0 0 10px rgba(0, 0, 0, .9), 0 2px 3px #000; }
+.floats .small { font: 600 18px var(--text); }
 .aim { width: 30px; height: 30px; border: 2px solid currentColor; border-radius: 50%; box-shadow: 0 0 10px currentColor; }
 .aim::after { content: ''; position: absolute; inset: 11px; border-radius: 50%; background: #fff; }
-@media (max-width: 1100px) { .slot-box { width: 42px; height: 42px; } .slot-box svg { inset: 8px; } .slot-box em { line-height: 40px; } .slot-box kbd { top: 45px; } .slots { gap: 7px; } .banner h1 { font-size: 44px; } .dashes { padding-top: 9px; } }
-@media (prefers-reduced-motion: reduce) { .hp.low, .warned .warn { animation: none; opacity: 1; } }
+/* A short window: a lower HUD leaves more of it to the fight. */
+@media (max-height: 900px) { .mage-hud { top: 12px; } .clock { top: 10px; } .who { margin-bottom: 3px; } .hp { height: 18px; } .bar em { line-height: 18px; } .bar { margin-bottom: 4px; } .slots { margin-top: 7px; } }
+@media (max-width: 1100px), (max-height: 900px) { .slot-box { width: 42px; height: 42px; } .slot-box svg { inset: 8px; } .slot-box em { line-height: 40px; } .slot-box kbd { top: 45px; } .slots { gap: 7px; } .banner h1 { font-size: 44px; } .dashes { padding-top: 9px; } }
+@media (prefers-reduced-motion: reduce) { .hp.low, .warned .warn, .slot-box.denied { animation: none; opacity: 1; } }

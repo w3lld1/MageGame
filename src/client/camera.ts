@@ -7,13 +7,16 @@ import { ARENA } from '../rules/data.ts';
 export const SCALE_MAX = 13;
 /** The box around a mage's feet (x, y) that the camera keeps in frame, wu: x ± w / 2, from y - h to y. */
 export const MAGE_BOX = { w: 18, h: 36 } as const;
+/** The hat of a mage that hovers at the ceiling sticks out above the arena by this much, wu; there is sky to show. */
+const SKY = 10;
 /** Room the camera leaves around the mages' boxes on each side, wu. */
 const MARGIN = { x: 24, y: 16 } as const;
-/** Time constant of the camera's easing towards its target, s. */
-const EASE_S = 0.15;
+/** Time constants of the camera's easing towards its target, s. Zooming in waits longest: a jump or a dash that comes
+ * right back must not pump the picture. */
+const EASE_S = { pan: 0.25, zoomOut: 0.25, zoomIn: 1 } as const;
 
-/** CSS px of the drawing area. */
-export interface Screen { w: number; h: number }
+/** CSS px of the drawing area. The top `top` px lie under the HUD: the camera shows only sky there. */
+export interface Screen { w: number; h: number; top?: number }
 
 /** The part of the battle plane a frame shows: its top-left world point, its size in wu and the CSS px of one wu. */
 export interface View { x: number; y: number; w: number; h: number; scale: number }
@@ -34,7 +37,7 @@ export function newCamera(): Camera {
 }
 
 const clip = (b: Box): Box | null => {
-  const c = { x0: Math.max(0, b.x0), x1: Math.min(ARENA.w, b.x1), y0: Math.max(0, b.y0), y1: Math.min(ARENA.h, b.y1) };
+  const c = { x0: Math.max(0, b.x0), x1: Math.min(ARENA.w, b.x1), y0: Math.max(-SKY, b.y0), y1: Math.min(ARENA.h, b.y1) };
   return c.x0 < c.x1 && c.y0 < c.y1 ? c : null;
 };
 
@@ -61,7 +64,7 @@ function place(a: Aim, screen: Screen): View {
   const w = screen.w / a.scale;
   const h = screen.h / a.scale;
   const x = w >= ARENA.w ? (ARENA.w - w) / 2 : Math.min(Math.max(a.cx - w / 2, 0), ARENA.w - w);
-  const y = h >= ARENA.h ? ARENA.h - h : Math.min(Math.max(a.cy - h / 2, 0), ARENA.h - h);
+  const y = h >= ARENA.h + SKY ? ARENA.h - h : Math.min(Math.max(a.cy - h / 2, -SKY), ARENA.h - h);
   return { x, y, w, h, scale: a.scale };
 }
 
@@ -77,32 +80,37 @@ function placed(a: Aim, screen: Screen): Aim {
 
 /** One frame of the camera: moves towards framing both mages and returns the view. The first call snaps. A screen
  * with no area (a hidden window) changes nothing and gives the last view, or an empty one. */
-export function follow(cam: Camera, mages: readonly { x: number; y: number }[], screen: Screen, dt: number): View {
-  if (!(screen.w >= 1 && screen.h >= 1)) {
+export function follow(cam: Camera, mages: readonly { x: number; y: number }[], full: Screen, dt: number): View {
+  if (!(full.w >= 1 && full.h >= 1)) {
     return cam.view ?? { x: 0, y: 0, w: 0, h: 0, scale: SCALE_MAX };
   }
+  // The mages are framed in the part below the HUD; at most half of a tiny window goes to the HUD.
+  const top = Math.min(full.top ?? 0, full.h / 2);
+  const screen = { w: full.w, h: full.h - top };
   const u = mageUnion(mages);
   const t = placed(target(u, screen), screen);
   let a = t;
   if (cam.aim) {
-    const k = 1 - Math.exp(-(Number.isFinite(dt) ? Math.max(0, dt) : 0) / EASE_S);
     const p = cam.aim;
+    const ease = (s: number): number => 1 - Math.exp(-(Number.isFinite(dt) ? Math.max(0, dt) : 0) / s);
+    const k = ease(EASE_S.pan);
+    const kz = ease(t.scale < p.scale ? EASE_S.zoomOut : EASE_S.zoomIn);
     const near = Math.abs(t.cx - p.cx) < 0.05 && Math.abs(t.cy - p.cy) < 0.05 && Math.abs(t.scale - p.scale) < 0.05;
-    if (!near) a = { cx: p.cx + (t.cx - p.cx) * k, cy: p.cy + (t.cy - p.cy) * k, scale: p.scale + (t.scale - p.scale) * k };
+    if (!near) a = { cx: p.cx + (t.cx - p.cx) * k, cy: p.cy + (t.cy - p.cy) * k, scale: p.scale + (t.scale - p.scale) * kz };
   }
   // Both mages in frame in this very frame: zoom out until their boxes fit, then shift by what is still outside.
   a = { ...a, scale: Math.min(a.scale, fitScale(u.x1 - u.x0, u.y1 - u.y0, screen)) };
   let v = place(a, screen);
   const { w, h } = v;
   const dx = w >= ARENA.w ? 0 : nudge(v.x, w, u.x0, u.x1);
-  const dy = h >= ARENA.h ? 0 : nudge(v.y, h, u.y0, u.y1);
+  const dy = h >= ARENA.h + SKY ? 0 : nudge(v.y, h, u.y0, u.y1);
   if (dx || dy) {
     a = { ...a, cx: v.x + w / 2 + dx, cy: v.y + h / 2 + dy };
     v = place(a, screen);
   }
   cam.aim = placed(a, screen);
-  cam.view = v;
-  return v;
+  cam.view = { ...v, y: v.y - top / v.scale, h: full.h / v.scale };
+  return cam.view;
 }
 
 /** World point to CSS px from the top-left of the drawing area. */

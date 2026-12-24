@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { createBot } from '../src/bot/bot.ts';
 import { ARENAS } from '../src/rules/arena.ts';
 import { ARENA, FORMS, SHIELD } from '../src/rules/data.ts';
-import { createGame, mageCenter, step, type State } from '../src/rules/sim.ts';
+import { createGame, mageCenter, step, zoneSpots, type State } from '../src/rules/sim.ts';
 import { PRESETS, spellCost } from '../src/rules/spell.ts';
 import { follow, newCamera, toScreen } from '../src/client/camera.ts';
 import { Fx } from '../src/client/fx.ts';
-import { ELEMENT_COLOR, arenaLook } from '../src/client/look.ts';
+import { ELEMENT_COLOR, PALETTES, arenaLook } from '../src/client/look.ts';
 import { Governor, QUALITY } from '../src/client/render/quality.ts';
 import { World3D } from '../src/client/render/world3d.ts';
 
@@ -77,6 +77,25 @@ describe('3D world', () => {
       }
       world.dispose();
     }
+  });
+
+  it('shows a held zone at its reach in the colour of its owner', () => {
+    const s = createGame([PRESETS[0], PRESETS[1]], 0);
+    const m = s.mages[1]; // the architect: a charged fire zone on slot 2
+    m.casting = { slot: 2, t: 0.5, need: 0, max: 1, aimX: 150, aimY: 40 };
+    const world = new World3D();
+    world.update(s, new Fx(), follow(newCamera(), s.mages, SCREEN, 0), 1 / 60, STILL);
+    const [spot] = zoneSpots(m, m.build.spells[2], 150, 40, 0.5);
+    const { position, tint } = world.ribbons.mesh.geometry.attributes;
+    const red = new THREE.Color(PALETTES[1].robe);
+    let far = 0;
+    for (let i = 0; i < world.ribbons.mesh.geometry.drawRange.count / 6 * 4; i++) {
+      if (Math.abs(tint.getX(i) - red.r) > 1e-4 || Math.abs(tint.getY(i) - red.g) > 1e-4) continue;
+      far = Math.max(far, Math.hypot(position.getX(i) - spot.x, ARENA.h - position.getY(i) - spot.y));
+    }
+    expect(far).toBeGreaterThan(spot.radius - 0.5);
+    expect(far).toBeLessThan(spot.radius + 0.5);
+    world.dispose();
   });
 
   it('draws projectiles, blocks, a shield and the lava where the rules have them', () => {

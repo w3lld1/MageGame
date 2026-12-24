@@ -2,10 +2,10 @@
 // and ribbon buffers; solid parts are meshes. No DOM.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ARENA, BEAM, ELEMENTS, SHIELD, type Element } from '../../rules/data.ts';
-import { mageCenter, type Block, type State } from '../../rules/sim.ts';
+import { ARENA, BEAM, ELEMENTS, SHIELD, ZONE, type Element } from '../../rules/data.ts';
+import { chargeOf, mageCenter, zoneSpots, type Block, type State } from '../../rules/sim.ts';
 import type { Fx } from '../fx.ts';
-import { ELEMENT_COLOR, PALETTES } from '../look.ts';
+import { ELEMENT_COLOR, PALETTES, type Palette } from '../look.ts';
 import { crackTexture, grainTexture, planarUv, up } from './arena3d.ts';
 import { linear, type Points, type Ribbons } from './batches.ts';
 import { ghostGeometry, type Mage3D } from './mage3d.ts';
@@ -19,6 +19,11 @@ const SHARDS_MAX = 400;
 const GHOSTS_MAX = 8;
 /** Depth of a block, wu. */
 const BLOCK_DEPTH = 11;
+
+/** The colours of a mage; an id from a broken snapshot reads as the first one. */
+const paletteOf = (id: number): Palette => PALETTES[id === 1 ? 1 : 0];
+/** The ring of a zone: the deep colour of the robe, since a light one glows white. */
+const ownerColor = (id: number): string => paletteOf(id).robe;
 
 interface BlockMesh { group: THREE.Group; material: THREE.MeshStandardMaterial; seen: number }
 
@@ -91,7 +96,7 @@ export class Spells3D {
       g.visible = !!gh;
       if (!gh) return;
       g.position.set(gh.x, up(gh.y), -1);
-      g.material.color.copy(linear(PALETTES[gh.mage === 1 ? 1 : 0].ui)).multiplyScalar(Math.min(0.5, gh.t * 2.2));
+      g.material.color.copy(linear(paletteOf(gh.mage).ui)).multiplyScalar(Math.min(0.5, gh.t * 2.2));
     });
     return glows;
   }
@@ -132,7 +137,8 @@ export class Spells3D {
     }
   }
 
-  /** A magic circle: rings, a turning star and signs around it. */
+  /** A magic circle: the outer ring in its owner's colour is the reach of the blast, the turning star in the element's
+   * colour is how near an enemy sets it off. */
   private zones(s: State, t: number, glows: Glow[]): void {
     const r = this.ribbons;
     for (const z of s.zones) {
@@ -143,21 +149,12 @@ export class Spells3D {
       const y = up(z.y);
       const spin = t * (armed ? 1.3 : 0.5);
       const c = soon ? col[1] : col[2];
-      r.circle(z.x, y, 0, z.radius, 0.75, c, pulse, 56);
-      r.circle(z.x, y, 0, z.radius * 0.82, 0.4, c, pulse * 0.8, 56, spin, armed ? 0 : 4);
+      r.circle(z.x, y, 0, z.radius, 1.1, ownerColor(z.owner), armed ? 0.95 : 0.6, 56);
       const points = z.spell.element === 'fire' ? 3 : z.spell.element === 'ice' ? 6 : 4;
-      if (points === 6) for (const o of [0, Math.PI / 3]) r.circle(z.x, y, 0, z.radius * 0.8, 0.65, c, pulse, 3, spin + o);
-      else for (const o of [0, Math.PI / points]) r.circle(z.x, y, 0, z.radius * 0.8, 0.65, c, pulse, points, spin + o);
-      r.circle(z.x, y, 0.5, z.radius * 0.28, 0.45, col[1], pulse, 24);
-      for (let k = 0; k < 8; k++) {
-        // Signs between the two rings.
-        const a = (k / 8) * Math.PI * 2 - spin * 0.6;
-        const [px, py] = [z.x + Math.cos(a) * z.radius * 0.91, y + Math.sin(a) * z.radius * 0.91];
-        const b = a + (k % 3) * 0.9;
-        r.line(px - Math.cos(b) * 0.7, py - Math.sin(b) * 0.7, px + Math.cos(b) * 0.7, py + Math.sin(b) * 0.7, 0.4, 0.4, col[1], pulse);
-      }
-      this.points.add(z.x, y, 0, z.radius * 2.9, col[3], armed ? 0.3 * pulse : 0.14);
-      if (soon) this.points.add(z.x, y, 1, z.radius * 1.6 * (1.4 - z.fuse), col[1], 0.6);
+      if (points === 6) for (const o of [0, Math.PI / 3]) r.circle(z.x, y, 0, z.radius * ZONE.trigger, 0.65, c, pulse, 3, spin + o);
+      else for (const o of [0, Math.PI / points]) r.circle(z.x, y, 0, z.radius * ZONE.trigger, 0.65, c, pulse, points, spin + o);
+      this.points.add(z.x, y, 0, z.radius * 2.9, col[3], armed ? 0.2 * pulse : 0.1);
+      if (soon) this.points.add(z.x, y, 1, z.radius * 1.2 * (1.4 - z.fuse), col[1], 0.4);
       glows.push({ x: z.x, y, z: 9, color: col[2], power: armed ? 0.9 : 0.35 });
     }
   }
@@ -266,6 +263,10 @@ export class Spells3D {
       const col = ELEMENT_COLOR[spell.element];
       this.points.add(tip.x, tip.y, tip.z + 1, 5 + k * 9, col[1], 0.6 + 0.3 * k);
       this.ribbons.circle(tip.x, tip.y, tip.z, 5.5 - k * 3, 0.4, col[1], 0.8 * k, 24, t * 5, 3);
+      // A held zone shows where it will land and how far it will reach.
+      if (spell.form === 'zone') {
+        for (const z of zoneSpots(m, spell, c.aimX, c.aimY, chargeOf(c, spell))) this.ribbons.circle(z.x, up(z.y), 0, z.radius, 0.8, ownerColor(i), 0.7, 48, t, 3);
+      }
       if (spell.form !== 'beam') return;
       const from = mageCenter(m);
       const len = Math.hypot(c.aimX - from.x, c.aimY - from.y) || 1;
@@ -290,7 +291,8 @@ export class Spells3D {
       r.line(f.x1, y1, f.x2, y2, 1, 1.8 * k, col[0], k);
       if (f.element === 'lightning') for (let n = 0; n < 3; n++) r.arc(f.x1, y1, f.x2, y2, 1.5, 0.8, col[1], k, 7, this.rand);
       if (f.element === 'ice') for (let n = 0; n < 2; n++) r.arc(f.x1, y1, f.x2, y2, 1.5, 0.5, col[1], k * 0.7, 3, this.rand);
-      for (const [x, y] of [[f.x1, y1], [f.x2, y2]]) this.points.add(x, y, 2, 22 * k, col[1], k);
+      this.points.add(f.x1, y1, 2, 12 * k, col[1], k);
+      this.points.add(f.x2, y2, 2, (f.on === 'mage' ? 22 : 9) * k, col[1], k);
       for (const q of [0.15, 0.5, 0.85]) glows.push({ x: f.x1 + (f.x2 - f.x1) * q, y: y1 + (y2 - y1) * q, z: 8, color: col[2], power: 2.2 * k });
     }
   }
@@ -339,7 +341,7 @@ export class Spells3D {
       const col = ELEMENT_COLOR[w.element];
       const r = w.radius * (1 - k * k);
       this.ribbons.circle(w.x, up(w.y), 1, r, 0.6 + 2.2 * k, col[1], k, 40);
-      this.points.add(w.x, up(w.y), 2, w.radius * 2.4 * k, col[2], k * 0.7);
+      this.points.add(w.x, up(w.y), 2, w.radius * 1.6 * k, col[2], k * 0.5);
       glows.push({ x: w.x, y: up(w.y), z: 8, color: col[2], power: (w.radius / 7) * k });
     }
   }

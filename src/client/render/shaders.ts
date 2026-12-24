@@ -156,7 +156,7 @@ export function pointMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/** Glowing ribbons, bright in the middle; `side` runs -1..1 across. */
+/** Glowing ribbons, bright in the middle but never white: the colour tells the element or the owner. `side` runs -1..1 across. */
 export function ribbonMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -167,7 +167,7 @@ export function ribbonMaterial(): THREE.ShaderMaterial {
       varying vec4 vTint; varying float vSide;
       void main() {
         float s = 1.0 - abs(vSide); float core = smoothstep(0.55, 0.95, s);
-        gl_FragColor = vec4(vTint.rgb + core * 0.5, vTint.a * (s * s * 0.75 + core));
+        gl_FragColor = vec4(vTint.rgb * (1.0 + core), vTint.a * (s * s * 0.75 + core));
         ${SCREEN_GLSL}
       }`,
   });

@@ -78,6 +78,8 @@ interface Battle {
   bots: (Bot | null)[];
   labels: [string, string];
   fx: Fx;
+  /** Which mages are played on this computer. */
+  mine: readonly boolean[];
   camera: Camera;
   paused: boolean;
   net: Net | null;
@@ -119,7 +121,8 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
   if (battle?.net && battle.net !== net) battle.net.link.close();
   // Keep the guest's input numbers growing across a rematch: the host drops numbers it has already seen.
   if (net) Object.assign(net, { ...newNet(net.role, net.link), pred: { ...newPrediction(), seq: net.pred.seq } });
-  const fx = new Fx();
+  const mine = mode === 'hotseat' ? [true, true] : mode === 'demo' ? [false, false] : [net?.role !== 'guest', net?.role === 'guest'];
+  const fx = new Fx(mine);
   const skill = DIFFICULTY[prefs.difficulty]?.skill ?? 0.6;
   battle = {
     mode,
@@ -130,6 +133,7 @@ function startBattle(mode: Mode, builds: [Build, Build], net: Net | null = null,
     labels: mode === 'bot' ? ['Ты', `Бот (${DIFFICULTY[prefs.difficulty].name})`] : mode === 'hotseat' ? ['Игрок 1', 'Игрок 2']
       : mode === 'online' ? (net?.role === 'host' ? ['Ты', 'Гость'] : ['Хозяин', 'Ты']) : ['Бот', 'Бот'],
     fx,
+    mine,
     camera: newCamera(),
     paused: false,
     net,
@@ -245,6 +249,8 @@ function showHelp(): void {
       Парение тратит силы, они восстанавливаются на опоре. Рывок даёт короткую неуязвимость.</p>
       <p>Блок ставится в точку прицела: прицел сбоку — стена, сверху или снизу — платформа. Огонь плавит лёд.
       Луч заряжается 0,4 с, его видно заранее; прячься за блок. Щит отражает снаряды.</p>
+      <p>Одновременно читается одно заклинание: пока заряжается луч или зона, остальные не сработают. Почему заклинание не вышло,
+      написано над магом. Кольцо зоны цвета мантии хозяина показывает, докуда достанет взрыв; звезда внутри — где зона сработает от врага.</p>
       <p>С 40-й секунды поднимается лава, раунд длится не дольше 60 секунд. Матч до двух побед.</p>
       <button id="back">Назад</button>
     </div>`;
@@ -317,7 +323,7 @@ function attach(link: Link, role: 'host' | 'guest', myBuild: Build): void {
       snapshot(net.pred, m.state, cleanSeq(m.ack), battle.shown?.mages[1]);
       battle.fx.consume(m.events, m.state);
       addEvents(battle.stats, m.events);
-      sound.play(m.events);
+      sound.play(audible(m.events, battle.mine));
     }
   });
   link.onClose(() => showMessage('Соединение потеряно', started ? 'Соперник отключился или сеть пропала.' : 'Соперник ушёл до начала боя.'));
@@ -437,6 +443,9 @@ function showError(e: unknown): void {
   overlay.querySelector('#back')?.addEventListener('click', () => { if (again) location.reload(); else showMenu(); });
 }
 
+/** The dull sound of a refused spell is only for the player who pressed the key. */
+const audible = (events: GameEvent[], mine: readonly boolean[]): GameEvent[] => events.filter((e) => e.type !== 'fizzle' || mine[e.mage]);
+
 let last = performance.now();
 let acc = 0;
 /** How long the picture has been gone, s. */
@@ -497,7 +506,7 @@ function tick(now: number): void {
         const ev = step(b.state, inputs(b));
         b.fx.consume(ev, b.state);
         addEvents(b.stats, ev);
-        if (b.mode !== 'demo') sound.play(ev);
+        if (b.mode !== 'demo') sound.play(audible(ev, b.mine));
         // Hit-stop: the world holds still for a moment on a heavy hit or a kill. Local games only: online the host
         // must keep its steady pace, and the demo has no one to feel it.
         if (!b.net && b.mode !== 'demo') b.hitStop = hitStopFor(ev);
@@ -522,7 +531,7 @@ function tick(now: number): void {
       b.fx.update(dt);
     }
     const aim = b.net ? [b.net.role === 'host', b.net.role === 'guest'] : [b.mode !== 'demo', false];
-    view = follow(b.camera, shown.mages, { w: window.innerWidth, h: window.innerHeight }, b.paused ? 0 : dt);
+    view = follow(b.camera, shown.mages, { w: window.innerWidth, h: window.innerHeight, top: hud.bottom() }, b.paused ? 0 : dt);
     stage?.draw(shown, b.fx, view, b.paused ? 0 : dt, frameMs);
     if (b.mode !== 'demo') hud.update(shown, b.labels, view, b.fx, aim, b.mode === 'hotseat', b.paused);
   }
